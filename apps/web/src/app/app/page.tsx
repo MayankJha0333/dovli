@@ -4,7 +4,7 @@ import { WorkspaceLoader } from "@/features/workspace/WorkspaceLoader";
 import { APP_PATH, authGateOn, loginUrl } from "@/lib/authGate";
 import { sessionUser } from "@/lib/server/session";
 
-export const metadata: Metadata = { title: "Dovli" };
+export const metadata: Metadata = { title: "Dovli", robots: { index: false, follow: false } };
 
 /** The app: your workspace. "/" is the landing page. */
 export default async function AppPage() {
