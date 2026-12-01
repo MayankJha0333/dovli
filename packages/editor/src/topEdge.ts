@@ -1,8 +1,10 @@
 // Moving out of the top of the page into the title, the way people expect from a document:
-// Backspace, ← or ↑ at the very start of the first block goes to the title. Without this,
-// Backspace at the start of a heading turns it into plain text, which feels like a bug there.
+// ← or ↑ at the very start of the first block goes to the title. Backspace there first turns a
+// heading, list item or quote into plain text (the editor does that), then removes an empty line
+// so the lines below move up, and only goes to the title from a plain line with nothing to remove.
 
 import { SuggestionMenu } from "@blocknote/core/extensions";
+import { TextSelection } from "prosemirror-state";
 import type { ResolvedPos } from "prosemirror-model";
 import type { DovliEditor } from "./schema";
 
@@ -47,6 +49,15 @@ export function handleTopEdgeKey(editor: DovliEditor, e: KeyboardEvent | React.K
   // An open "/", "[[" or emoji menu uses the arrow keys itself. Ask the editor rather than the
   // page: a menu that was just closed stays on screen for a moment while it fades out.
   if (editor.getExtension(SuggestionMenu)?.shown()) return false;
+  if (e.key === "Backspace" && inFirstBlock(editor, true)) {
+    const stay = backspaceInPlace(editor);
+    if (stay === "editor") return false;
+    if (stay === "removed") {
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    }
+  }
   const go =
     ((e.key === "Backspace" || e.key === "ArrowLeft") && inFirstBlock(editor, true)) ||
     (e.key === "ArrowUp" && inFirstBlock(editor, false) && !!editor.prosemirrorView?.endOfTextblock("up"));
@@ -55,4 +66,26 @@ export function handleTopEdgeKey(editor: DovliEditor, e: KeyboardEvent | React.K
   e.stopPropagation();
   exitTop();
   return true;
+}
+
+/**
+ * Backspace at the start of the first block, when it shouldn't go to the title. "editor": the block
+ * is styled, and the editor turns it into plain text. "removed": it was an empty line with more
+ * below, removed here so the next line moves up into its place. null: go to the title.
+ */
+function backspaceInPlace(editor: DovliEditor): "editor" | "removed" | null {
+  const view = editor.prosemirrorView;
+  const $from = cursor(editor);
+  if (!view || !$from) return null;
+  const container = $from.node(-1);
+  // Only a block's own text: the first cell of a table still goes to the title.
+  if (container.type.name !== "blockContainer") return null;
+  if ($from.parent.type.name !== "paragraph") return "editor";
+  const from = $from.before(-1);
+  const to = $from.after(-1);
+  const last = to >= $from.doc.content.size - 1;
+  if ($from.parent.content.size > 0 || container.childCount > 1 || last) return null;
+  const tr = view.state.tr.delete(from, to);
+  view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(from))).scrollIntoView());
+  return "removed";
 }

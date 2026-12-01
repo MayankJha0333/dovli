@@ -255,6 +255,8 @@ export default function PageEditor({
       schema,
       dictionary,
       extensions: [tagsExtension],
+      // ⌘A / Ctrl+A selects the whole page at once, not the current line first.
+      selectAllBehavior: "document",
       // The line that shows where a dragged block will land, in the theme's accent colour.
       dropCursor: { width: 3, color: "var(--d-accent)" },
       initialContent: page.blocks && page.blocks.length ? (page.blocks as any) : undefined,

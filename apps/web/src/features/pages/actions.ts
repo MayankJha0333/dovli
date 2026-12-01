@@ -10,6 +10,20 @@ import { requestTitleFocus, ui } from "@/lib/ui";
 /* ------------------------------------------------------------------ */
 
 export function newPage(kind: "doc" | "board" = "doc", parentId: string | null = null) {
+  // A new page from before that nobody has written in yet: open it rather than adding another.
+  const { route, pages } = store.get();
+  const blank = Object.values(pages)
+    .filter((p) => !p.deletedAt && p.kind === kind && p.parentId === parentId && p.updatedAt === p.createdAt && !p.title && !p.blocks?.length && !p.board?.elements?.length)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (blank) {
+    if (route.name === "page" && route.id === blank.id) {
+      if (kind === "doc") document.getElementById("page-title")?.focus();
+      return blank;
+    }
+    if (kind === "doc") requestTitleFocus(blank.id);
+    store.navigate({ name: "page", id: blank.id });
+    return blank;
+  }
   const page = store.createPage({ kind, parentId });
   if (kind === "doc") requestTitleFocus(page.id);
   store.navigate({ name: "page", id: page.id });
