@@ -8,8 +8,12 @@ import type { BoardData, Page } from "./types";
 // - A field or block changed on only one side takes that side's change.
 // - Blocks are matched by id anywhere in the page. A block's content, the block it sits in and its
 //   place among its siblings merge separately, so a move on one side and an edit on the other both stay.
-// - Inside a block each part (text, type, each prop) merges on its own. Only when both sides changed
-//   the same part does the block keep this device's version, with the cloud's right after it.
+// - Inside a block each part (text, type, each prop) merges on its own. When both sides changed
+//   the same part, the newer version of the page wins it: no block is ever doubled.
+// - Tables merge row by row, so two people filling in different rows of one table both keep their
+//   work. Table rows have no ids, so when both changed the same row, or a row or column was added,
+//   removed or moved, the newer table is kept whole. Sortable tables (whose rows and columns have
+//   ids) merge row by row, column by column and cell by cell.
 // - A block moved on both sides goes where this device put it.
 // - A block deleted on one side but edited on the other is kept, with the blocks around and inside it.
 // - Whiteboard shapes keep the newest version of each shape (Excalidraw counts versions).
@@ -50,7 +54,7 @@ export function mergePage(base: Page | null, local: Page, remote: Page): Page {
   out.createdAt = Math.min(local.createdAt, remote.createdAt);
   out.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
 
-  if (out.kind === "doc") out.blocks = mergeBlocks(base.blocks ?? [], local.blocks ?? [], remote.blocks ?? []);
+  if (out.kind === "doc") out.blocks = mergeBlocks(base.blocks ?? [], local.blocks ?? [], remote.blocks ?? [], localNewer ? "local" : "remote");
   else out.board = mergeBoard(base.board, local.board, remote.board);
   return out;
 }
@@ -92,17 +96,22 @@ function flatten(blocks: any[] | undefined): Flat {
   return flat;
 }
 
-function pick(b: unknown, l: unknown, r: unknown): { v: unknown; conflict: boolean } {
-  if (same(l, r) || same(r, b)) return { v: l, conflict: false };
-  if (same(l, b)) return { v: r, conflict: false };
-  return { v: l, conflict: true };
+/** Which side wins a part both sides changed: the one whose page was edited last. */
+export type Newer = "local" | "remote";
+
+/** Both sides changed it, each in its own way. */
+const clash = (b: unknown, l: unknown, r: unknown) => !same(l, r) && !same(l, b) && !same(r, b);
+
+function pick(b: unknown, l: unknown, r: unknown, newer: Newer): unknown {
+  if (same(l, r) || same(r, b)) return l;
+  if (same(l, b)) return r;
+  return newer === "local" ? l : r;
 }
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Merges a block's own parts, props one by one; its children merge as blocks of their own. */
-function mergeBare(b: any, l: any, r: any): { block: any; conflict: boolean } {
-  let conflict = false;
+function mergeBare(b: any, l: any, r: any, newer: Newer): any {
   const out: any = {};
   for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
     let v: unknown;
@@ -110,19 +119,82 @@ function mergeBare(b: any, l: any, r: any): { block: any; conflict: boolean } {
       const props: any = {};
       const bp = isPlain(b?.props) ? b.props : {};
       for (const p of new Set([...Object.keys(l.props), ...Object.keys(r.props)])) {
-        const m = pick(bp[p], l.props[p], r.props[p]);
-        conflict ||= m.conflict;
-        if (m.v !== undefined) props[p] = m.v;
+        const m =
+          l.type === "dataTable" && p === "data" && clash(bp[p], l.props[p], r.props[p])
+            ? mergeSortableTable(bp[p], l.props[p], r.props[p], newer)
+            : pick(bp[p], l.props[p], r.props[p], newer);
+        if (m !== undefined) props[p] = m;
       }
       v = props;
+    } else if (k === "content" && clash(b?.content, l.content, r.content)) {
+      v = mergeTable(b?.content, l.content, r.content, newer);
     } else {
-      const m = pick(b?.[k], l[k], r[k]);
-      conflict ||= m.conflict;
-      v = m.v;
+      v = pick(b?.[k], l[k], r[k], newer);
     }
     if (v !== undefined) out[k] = v;
   }
-  return { block: out, conflict };
+  return out;
+}
+
+const isTable = (c: any) => isPlain(c) && c.type === "tableContent" && Array.isArray(c.rows) && c.rows.every((row: any) => Array.isArray(row?.cells));
+const tableShape = (c: any) => c.rows.map((row: any) => row.cells.length).join(",");
+/** A row's cells in no particular order: the same set in another order means its columns moved. */
+const cellSet = (row: any) =>
+  row.cells
+    .map((cell: unknown) => JSON.stringify(cell, (_k, v) => (isPlain(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v)))
+    .sort()
+    .join("\u0000");
+
+/**
+ * A table's cells, both sides having changed them: merged row by row while the rows and columns
+ * still line up on all three and no row changed on both sides. A row is matched by its place, so a
+ * row dragged elsewhere on one side reads as changed there: taking whole rows, never single cells,
+ * keeps a moved row whole. Otherwise the newer table, whole.
+ */
+function mergeTable(b: any, l: any, r: any, newer: Newer): unknown {
+  const whole = newer === "local" ? l : r;
+  if (![b, l, r].every(isTable) || tableShape(l) !== tableShape(b) || tableShape(r) !== tableShape(b)) return whole;
+  if (b.rows.some((row: any, i: number) => !same(l.rows[i], row) && !same(r.rows[i], row))) return whole;
+  // Columns moved on one side: an empty row looks unchanged there, but its cells now mean other columns.
+  if ([l, r].some((t) => t.rows.some((row: any, i: number) => !same(row, b.rows[i]) && cellSet(row) === cellSet(b.rows[i])))) return whole;
+  const out: any = {};
+  for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+    if (k === "rows") continue;
+    const v = pick(b[k], l[k], r[k], newer);
+    if (v !== undefined) out[k] = v;
+  }
+  out.rows = l.rows.map((row: any, i: number) => pick(b.rows[i], row, r.rows[i], newer));
+  return out;
+}
+
+/**
+ * A sortable table (its rows and columns as JSON text), both sides having changed it. Rows and
+ * columns have ids, so they merge like blocks: added, removed and moved on either side, each cell
+ * and each column setting on its own.
+ */
+function mergeSortableTable(b: unknown, l: unknown, r: unknown, newer: Newer): unknown {
+  const read = (raw: unknown): any => {
+    try {
+      const d = typeof raw === "string" ? JSON.parse(raw) : null;
+      return isPlain(d) && Array.isArray(d.columns) && Array.isArray(d.rows) ? d : null;
+    } catch {
+      return null;
+    }
+  };
+  const [bd, ld, rd] = [read(b) ?? { columns: [], rows: [] }, read(l), read(r)];
+  if (!ld || !rd) return newer === "local" ? l : r;
+  // Anything that isn't a row or column (broken data, say from an AI app) is left out, not merged.
+  const rows = (d: any) => d.rows.filter(isPlain).map((row: any) => ({ id: row.id, props: isPlain(row.cells) ? row.cells : {} }));
+  const columns = (d: any) => d.columns.filter(isPlain).map(({ id, ...rest }: any) => ({ id, props: rest }));
+  const out: any = {};
+  for (const k of new Set([...Object.keys(ld), ...Object.keys(rd)])) {
+    const v = pick(bd[k], ld[k], rd[k], newer);
+    if (v !== undefined) out[k] = v;
+  }
+  out.columns = mergeBlocks(columns(bd), columns(ld), columns(rd), newer).map((c) => ({ id: c.id, ...c.props }));
+  out.rows = mergeBlocks(rows(bd), rows(ld), rows(rd), newer).map((row) => ({ id: row.id, cells: row.props ?? {} }));
+  out.sort ??= null;
+  return JSON.stringify(out);
 }
 
 /** A new id from `make(1)`, `make(2)`… that no block uses yet. */
@@ -133,31 +205,22 @@ function freshId(used: Set<string>, make: (n: number) => string): string {
   return make(n);
 }
 
-/** What each kept block says, and a copy of the cloud's version for each block both sides changed. */
-function mergeContents({ B, L, R }: Sides, usedIds: Set<string>) {
+/** What each kept block says. */
+function mergeContents({ B, L, R }: Sides, newer: Newer) {
   const bare = new Map<Key, any>();
-  const copies = new Map<Key, any>();
-  // A merge repeated before its new base was saved (a sync cut short) finds the copy already made.
-  const copied = (id: string, r: any) =>
-    [L, R].some((f) => [...f.node.values()].some((n) => typeof n.block.id === "string" && n.block.id.startsWith(`${id}-c`) && same({ ...n.block, id: undefined }, { ...r, id: undefined })));
   for (const key of new Set([...L.node.keys(), ...R.node.keys()])) {
     const b = B.node.get(key)?.block;
     const l = L.node.get(key)?.block;
     const r = R.node.get(key)?.block;
     if (l && r) {
-      const m = mergeBare(b, l, r);
-      bare.set(key, m.block);
-      if (m.conflict && !copied(l.id, r)) {
-        const id = typeof l.id === "string" ? { id: freshId(usedIds, (n) => (n === 1 ? `${l.id}-c` : `${l.id}-c${n}`)) } : {};
-        copies.set(key, { ...r, ...id, children: [] });
-      }
+      bare.set(key, mergeBare(b, l, r, newer));
     } else {
       // On one side only: added there, or deleted on the other. Kept if it's new or was edited.
       const only = (l ?? r)!;
       if (!b || !same(only, b)) bare.set(key, only);
     }
   }
-  return { bare, copies };
+  return bare;
 }
 
 /** The block each kept block sits in. Adds to `bare` the blocks a kept one needs around or inside it. */
@@ -166,7 +229,8 @@ function mergeParents({ B, L, R }: Sides, bare: Map<Key, any>): Map<Key, Key> {
   const parentOf = (key: Key): Key => {
     const l = L.node.get(key);
     const r = R.node.get(key);
-    if (l && r) return pick(B.node.get(key)?.parent, l.parent, r.parent).v as Key;
+    // Moved on both sides: where this device put it, so the tree stays a tree (see breakLoops).
+    if (l && r) return pick(B.node.get(key)?.parent, l.parent, r.parent, "local") as Key;
     return (l ?? r)!.parent;
   };
   const keep = (key: Key, block: any) => {
@@ -306,11 +370,14 @@ function mergeOrder({ B, L, R }: Sides, p: Key, here: Set<Key>): Key[] {
   return out;
 }
 
-/** Three-way merge of a page's blocks (a tree), matched by block id anywhere in it. */
-export function mergeBlocks(base: any[], local: any[], remote: any[]): any[] {
+/**
+ * Three-way merge of a page's blocks (a tree), matched by block id anywhere in it. `newer` wins
+ * what both sides changed; this device by default (in an open editor its typing is the latest).
+ */
+export function mergeBlocks(base: any[], local: any[], remote: any[], newer: Newer = "local"): any[] {
   const sides: Sides = { B: flatten(base), L: flatten(local), R: flatten(remote) };
   const usedIds = new Set([...sides.B.ids, ...sides.L.ids, ...sides.R.ids]);
-  const { bare, copies } = mergeContents(sides, usedIds);
+  const bare = mergeContents(sides, newer);
   const parent = mergeParents(sides, bare);
 
   const members = new Map<Key, Set<Key>>();
@@ -331,9 +398,7 @@ export function mergeBlocks(base: any[], local: any[], remote: any[]): any[] {
       const block = bare.get(key);
       const children = build(key);
       const id = idOf(key, block);
-      const out = { ...block, ...(id !== undefined ? { id } : {}), ...(children.length || hadChildren(key) ? { children } : {}) };
-      const copy = copies.get(key);
-      return copy ? [out, copy] : [out];
+      return [{ ...block, ...(id !== undefined ? { id } : {}), ...(children.length || hadChildren(key) ? { children } : {}) }];
     });
   return build(ROOT);
 }

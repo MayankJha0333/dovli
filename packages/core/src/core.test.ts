@@ -32,11 +32,12 @@ describe("mergeBlocks", () => {
     expect(mergeBlocks(base, local, remote).map((b) => b.content[0].text)).toEqual(["ONE", "two", "THREE"]);
   });
 
-  it("keeps both versions when the same block changed on both sides", () => {
+  it("the same block changed on both sides: the newer edit wins, with no second copy of the block", () => {
     const local = [p("1", "mine"), p("2", "two"), p("3", "three")];
     const remote = [p("1", "theirs"), p("2", "two"), p("3", "three")];
-    const out = mergeBlocks(base, local, remote).map((b) => b.content[0].text);
-    expect(out).toEqual(["mine", "theirs", "two", "three"]);
+    const texts = (newer: "local" | "remote") => mergeBlocks(base, local, remote, newer).map((b) => b.content[0].text);
+    expect(texts("local")).toEqual(["mine", "two", "three"]);
+    expect(texts("remote")).toEqual(["theirs", "two", "three"]);
   });
 
   it("adds new blocks from both sides in a sensible order", () => {
@@ -137,26 +138,19 @@ describe("mergeBlocks: moves", () => {
     expect(out).toEqual([todo("buy oat milk", true)]);
   });
 
-  it("the same words changed on both sides keep both, after a move too", () => {
+  it("the same words changed on both sides: one block, the newer words, after a move too", () => {
     const local = [p("3", "mine"), p("1", "one"), p("2", "two")];
     const remote = [p("1", "one"), p("2", "two"), p("3", "theirs")];
-    expect(show(mergeBlocks(base, local, remote))).toEqual(["3:mine", "3-c:theirs", "1:one", "2:two"]);
+    expect(show(mergeBlocks(base, local, remote))).toEqual(["3:mine", "1:one", "2:two"]);
+    expect(show(mergeBlocks(base, local, remote, "remote"))).toEqual(["3:theirs", "1:one", "2:two"]);
   });
 
-  it("merging the same conflict again (a sync cut short) doesn't add the copy twice", () => {
+  it("merging the same conflict again (a sync cut short) changes nothing more", () => {
     const local = [p("1", "mine"), p("2", "two"), p("3", "three")];
     const remote = [p("1", "theirs"), p("2", "two"), p("3", "three")];
     const once = mergeBlocks(base, local, remote);
-    expect(show(once)).toEqual(["1:mine", "1-c:theirs", "2:two", "3:three"]);
-    const twice = mergeBlocks(base, once, remote);
-    expect(show(twice)).toEqual(show(once));
-    expect(show(mergeBlocks(base, twice, remote))).toEqual(show(once));
-  });
-
-  it("a second conflict on a block doesn't overwrite the first one's copy", () => {
-    const start = [p("1", "one"), p("1-c", "older copy")];
-    const out = mergeBlocks(start, [p("1", "mine"), p("1-c", "older copy")], [p("1", "theirs"), p("1-c", "older copy")]);
-    expect(show(out)).toEqual(["1:mine", "1-c2:theirs", "1-c:older copy"]);
+    expect(show(once)).toEqual(["1:mine", "2:two", "3:three"]);
+    expect(show(mergeBlocks(base, once, remote))).toEqual(show(once));
   });
 
   it("repairs a page that already has the same block id twice", () => {
@@ -273,12 +267,16 @@ describe("mergeBlocks: random edits on two devices", () => {
 
       expect(new Set(ids).size, at).toBe(ids.length);
       const text = new Map(flat.map((b) => [b.id, b.content[0].text]));
-      const texts = new Set(text.values());
-      // Every edit is on the page: in its own block, or in a conflict copy next to it.
-      for (const [id, t] of [...L.edited, ...R.edited]) {
-        if (!L.deleted.has(id) && !R.deleted.has(id)) expect(text.get(id) === t || texts.has(t), `${at}: edit of ${id}`).toBe(true);
-        else expect(texts.has(t), `${at}: edit of ${id} deleted on the other side`).toBe(true);
-      }
+      // Every block comes from one of the sides: a block is never doubled.
+      const known = new Set([...all(base), ...all(L.tree), ...all(R.tree)].map((b) => b.id));
+      for (const id of ids) expect(known.has(id), `${at}: unknown block ${id}`).toBe(true);
+      // Every edit is in its own block, unless both sides reworded that block: then the newer one
+      // (this device's, by default) wins.
+      for (const [mine, theirs] of [[L, R], [R, L]] as const)
+        for (const [id, t] of mine.edited) {
+          if (theirs.edited.has(id)) expect(text.get(id), `${at}: edit of ${id} on both sides`).toBe(L.edited.get(id));
+          else expect(text.get(id), `${at}: edit of ${id}`).toBe(t);
+        }
       // A tick made on one side only, on a block neither side deleted and the other didn't tick, stays.
       for (const [mine, theirs] of [[L, R], [R, L]] as const)
         for (const id of mine.ticked) {
@@ -294,7 +292,105 @@ describe("mergeBlocks: random edits on two devices", () => {
   });
 });
 
+describe("mergeBlocks: tables", () => {
+  const cell = (text: string) => ({ type: "tableCell", props: { backgroundColor: "default", textColor: "default", textAlignment: "left", colspan: 1, rowspan: 1 }, content: [{ type: "text", text, styles: {} }] });
+  const table = (rows: string[][]) => ({ id: "t", type: "table", props: { textColor: "default" }, content: { type: "tableContent", columnWidths: rows[0].map(() => undefined), headerRows: 1, rows: rows.map((r) => ({ cells: r.map(cell) })) }, children: [] });
+  const cells = (blocks: any[]) => blocks.map((b) => b.content.rows.map((r: any) => r.cells.map((c: any) => c.content[0].text)));
+  const start = table([["Name", "Qty"], ["apples", "1"], ["pears", "2"]]);
+
+  it("two people filling in different rows: one table with both", () => {
+    const local = table([["Name", "Qty"], ["apples", "3"], ["pears", "2"]]);
+    const remote = table([["Name", "Qty"], ["apples", "1"], ["plums", "2"]]);
+    for (const newer of ["local", "remote"] as const)
+      expect(cells(mergeBlocks([start], [local], [remote], newer))).toEqual([[["Name", "Qty"], ["apples", "3"], ["plums", "2"]]]);
+  });
+
+  it("the same row changed on both sides: the newer table, whole", () => {
+    const local = table([["Name", "Qty"], ["apples", "5"], ["pears", "2"]]);
+    const remote = table([["Name", "Qty"], ["apples", "9"], ["pears", "4"]]);
+    expect(cells(mergeBlocks([start], [local], [remote], "local"))).toEqual([[["Name", "Qty"], ["apples", "5"], ["pears", "2"]]]);
+    expect(cells(mergeBlocks([start], [local], [remote], "remote"))).toEqual([[["Name", "Qty"], ["apples", "9"], ["pears", "4"]]]);
+  });
+
+  it("rows dragged on one side and another row edited on the other: rows stay whole, none doubled", () => {
+    const moved = table([["Name", "Qty"], ["pears", "2"], ["apples", "1"]]);
+    const header = table([["Item", "Qty"], ["apples", "1"], ["pears", "2"]]);
+    for (const newer of ["local", "remote"] as const) {
+      expect(cells(mergeBlocks([start], [moved], [header], newer))).toEqual([[["Item", "Qty"], ["pears", "2"], ["apples", "1"]]]);
+      expect(cells(mergeBlocks([start], [header], [moved], newer))).toEqual([[["Item", "Qty"], ["pears", "2"], ["apples", "1"]]]);
+    }
+    // A row dragged on one side while the other edits that same row: the newer table, whole.
+    const edited = table([["Name", "Qty"], ["apples", "8"], ["pears", "2"]]);
+    expect(cells(mergeBlocks([start], [moved], [edited], "remote"))).toEqual([[["Name", "Qty"], ["apples", "8"], ["pears", "2"]]]);
+    expect(cells(mergeBlocks([start], [moved], [edited], "local"))).toEqual([[["Name", "Qty"], ["pears", "2"], ["apples", "1"]]]);
+  });
+
+  it("a row added on one side and a cell edited on the other: the newer table, and still only one", () => {
+    const local = table([["Name", "Qty"], ["apples", "1"], ["pears", "2"], ["figs", "6"]]);
+    const remote = table([["Name", "Qty"], ["apples", "7"], ["pears", "2"]]);
+    expect(cells(mergeBlocks([start], [local], [remote], "local"))).toEqual([[["Name", "Qty"], ["apples", "1"], ["pears", "2"], ["figs", "6"]]]);
+    expect(cells(mergeBlocks([start], [local], [remote], "remote"))).toEqual([[["Name", "Qty"], ["apples", "7"], ["pears", "2"]]]);
+  });
+
+  it("columns swapped on one side while the other types in an empty row: the newer table, whole", () => {
+    const empty = table([["Name", "Age"], ["", ""]]);
+    const swapped = table([["Age", "Name"], ["", ""]]);
+    const typed = table([["Name", "Age"], ["Bob", ""]]);
+    expect(cells(mergeBlocks([empty], [swapped], [typed], "local"))).toEqual([[["Age", "Name"], ["", ""]]]);
+    expect(cells(mergeBlocks([empty], [swapped], [typed], "remote"))).toEqual([[["Name", "Age"], ["Bob", ""]]]);
+    expect(cells(mergeBlocks([empty], [typed], [swapped], "local"))).toEqual([[["Name", "Age"], ["Bob", ""]]]);
+  });
+
+  const sortable = (columns: any[], rows: any[], sort: any = null) => ({ id: "s", type: "dataTable", props: { data: JSON.stringify({ columns, rows, sort }) }, children: [] });
+  const read = (blocks: any[]) => {
+    expect(blocks).toHaveLength(1);
+    return JSON.parse(blocks[0].props.data);
+  };
+  const cols = [
+    { id: "n", name: "Name", type: "text" },
+    { id: "d", name: "Done", type: "checkbox" },
+  ];
+
+  it("sortable table: rows added, cells edited and a column renamed on different sides all stay, in one table", () => {
+    const base = sortable(cols, [{ id: "r1", cells: { n: "Plan", d: false } }, { id: "r2", cells: { n: "Build", d: false } }]);
+    const local = sortable(cols, [{ id: "r1", cells: { n: "Plan", d: true } }, { id: "r2", cells: { n: "Build", d: false } }, { id: "r3", cells: { n: "Ship", d: false } }]);
+    const remote = sortable([{ ...cols[0], name: "Task" }, cols[1]], [{ id: "r1", cells: { n: "Plan it", d: false } }, { id: "r2", cells: { n: "Build", d: false } }]);
+    const out = read(mergeBlocks([base], [local], [remote]));
+    expect(out.columns.map((c: any) => c.name)).toEqual(["Task", "Done"]);
+    expect(out.rows).toEqual([
+      { id: "r1", cells: { n: "Plan it", d: true } },
+      { id: "r2", cells: { n: "Build", d: false } },
+      { id: "r3", cells: { n: "Ship", d: false } },
+    ]);
+  });
+
+  it("sortable table: broken rows or columns are left out instead of stopping the merge", () => {
+    const base = sortable(cols, [{ id: "r1", cells: { n: "Plan", d: false } }]);
+    const broken = { ...base, props: { data: JSON.stringify({ columns: [null, ...cols], rows: [null, { id: "r1", cells: { n: "Mine", d: false } }], sort: null }) } };
+    const remote = sortable(cols, [{ id: "r1", cells: { n: "Plan", d: true } }]);
+    const out = read(mergeBlocks([base], [broken], [remote]));
+    expect(out.columns).toEqual(cols);
+    expect(out.rows).toEqual([{ id: "r1", cells: { n: "Mine", d: true } }]);
+  });
+
+  it("sortable table: the same cell changed on both sides takes the newer edit", () => {
+    const base = sortable(cols, [{ id: "r1", cells: { n: "Plan", d: false } }]);
+    const local = sortable(cols, [{ id: "r1", cells: { n: "Mine", d: false } }]);
+    const remote = sortable(cols, [{ id: "r1", cells: { n: "Theirs", d: false } }]);
+    expect(read(mergeBlocks([base], [local], [remote], "local")).rows[0].cells.n).toBe("Mine");
+    expect(read(mergeBlocks([base], [local], [remote], "remote")).rows[0].cells.n).toBe("Theirs");
+  });
+});
+
 describe("mergePage", () => {
+  it("the same block changed on both sides takes the version of the page edited last", () => {
+    const base = page({ blocks: [p("1", "one")] });
+    const older = page({ blocks: [p("1", "older")], updatedAt: 2 });
+    const newer = page({ blocks: [p("1", "newer")], updatedAt: 3 });
+    expect(mergePage(base, older, newer).blocks!.map((b) => b.content[0].text)).toEqual(["newer"]);
+    expect(mergePage(base, newer, older).blocks!.map((b) => b.content[0].text)).toEqual(["newer"]);
+  });
+
   it("merges fields changed on different sides", () => {
     const base = page({ title: "Old", favorite: false });
     const local = page({ title: "New title", favorite: false, updatedAt: 5 });

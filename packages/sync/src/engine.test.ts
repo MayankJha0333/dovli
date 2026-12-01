@@ -155,6 +155,44 @@ describe("SyncEngine", () => {
     expect(a.pend.size + b.pend.size).toBe(0);
   });
 
+  it("two people editing one table at the same time end up with one table holding both edits", async () => {
+    const cloud = new FakeCloud();
+    const a = new FakeDevice(cloud);
+    const b = new FakeDevice(cloud);
+    const table = (rows: string[][]) => ({ id: "t", type: "table", props: {}, content: { type: "tableContent", columnWidths: [null, null], rows: rows.map((r) => ({ cells: r })) }, children: [] });
+    a.edit("p1", { blocks: [table([["apples", "1"], ["pears", "2"]])] });
+    await a.sync();
+    await b.sync();
+
+    // Both change the table before either hears from the other, each in a different row.
+    a.edit("p1", { blocks: [table([["apples", "3"], ["pears", "2"]])] });
+    b.edit("p1", { blocks: [table([["apples", "1"], ["pears", "from b"]])] });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const rows = (d: FakeDevice) => d.pages.p1.blocks![0].content.rows.map((r: any) => r.cells);
+    for (const d of [a, b]) {
+      expect(d.pages.p1.blocks).toHaveLength(1);
+      expect(rows(d)).toEqual([
+        ["apples", "3"],
+        ["pears", "from b"],
+      ]);
+    }
+
+    // Then both change the same row: the latest edit wins, and there is still one table.
+    a.edit("p1", { blocks: [table([["figs", "3"], ["pears", "from b"]])] });
+    b.edit("p1", { blocks: [table([["plums", "3"], ["pears", "from b"]])] });
+    b.pages.p1.updatedAt = a.pages.p1.updatedAt + 1;
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (const d of [a, b]) {
+      expect(d.pages.p1.blocks).toHaveLength(1);
+      expect(rows(d)[0]).toEqual(["plums", "3"]);
+    }
+    expect(a.pend.size + b.pend.size).toBe(0);
+  });
+
   it("forgets a page deleted for good on another device", async () => {
     const cloud = new FakeCloud();
     const a = new FakeDevice(cloud);

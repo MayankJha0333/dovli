@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import "@/lib/excalidraw";
 import { connectEditor } from "@dovli/editor";
 import { PageIconGlyph, hasOwnIcon } from "@/features/page/PageIcon";
-import { displayTitle, fileIdFromUrl, type Page } from "@dovli/core";
+import { displayTitle, fileIdFromUrl, mergeBlocks, type Page } from "@dovli/core";
 import { coverPreset, resolveLook } from "@dovli/theme";
 import { Button, DovliMark, Icon, Pill, Spinner, Toaster, TooltipProvider, cn, toast } from "@dovli/ui";
 import { APP_PATH } from "@/lib/authGate";
@@ -49,8 +49,21 @@ export default function SharedPage({ source }: { source: SharedSource }) {
   const [state, setState] = useState<Loaded | "missing" | null>(null);
   const [saving, setSaving] = useState<"saved" | "saving" | "error">("saved");
   const rev = useRef(0);
+  // The blocks as last loaded or saved: what both sides agree on when someone else saves first.
+  const base = useRef<any[]>([]);
   const timer = useRef<number | undefined>(undefined);
+  const flushing = useRef(false);
+  const again = useRef(false);
   const key = JSON.stringify(source);
+  // Redraw when the page changes, so the editor shows a merge with someone else's save at once.
+  const live = useSyncExternalStore(
+    (l) => {
+      subs.add(l);
+      return () => subs.delete(l);
+    },
+    () => current,
+    () => null,
+  );
 
   async function load() {
     try {
@@ -58,6 +71,7 @@ export default function SharedPage({ source }: { source: SharedSource }) {
       // Your own page: open it in your workspace instead.
       if (r.role === "owner" && "pageId" in source) return location.replace(`${APP_PATH}#p-${encodeURIComponent(r.pageId)}`);
       rev.current = r.rev;
+      base.current = r.page.blocks ?? [];
       setCurrent(r.page);
       setState({ role: r.role, signInToEdit: r.signInToEdit, ownerName: r.ownerName, page: r.page });
       setSaving("saved");
@@ -92,31 +106,61 @@ export default function SharedPage({ source }: { source: SharedSource }) {
         throw new Error("Not available on a shared page");
       },
       saveBlocks: (_id, blocks) => {
+        // One save at a time, so each starts from what the last one left: a change made while a
+        // save is on its way is sent once it's back.
+        const flush = async () => {
+          if (flushing.current) return void (again.current = true);
+          flushing.current = true;
+          try {
+            do {
+              again.current = false;
+              if (!(await saveOnce())) return;
+            } while (again.current);
+            setSaving("saved");
+          } finally {
+            flushing.current = false;
+          }
+        };
         if (!current || !editable) return;
         setCurrent({ ...current, blocks });
         setSaving("saving");
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(async () => {
-          try {
-            const r = await share.save(source, { title: current!.title, blocks: current!.blocks ?? [], baseRev: rev.current });
-            if (!r.ok) {
-              setSaving("error");
-              toast("Someone else changed this page. Load their version to keep editing.", { tone: "danger", action: { label: "Load", onClick: () => void load() }, duration: 12000 });
-              return;
-            }
-            rev.current = r.rev;
-            setSaving("saved");
-          } catch (e) {
-            setSaving("error");
-            toast(e instanceof Error ? e.message : "Couldn't save your change.", { tone: "danger" });
-          }
-        }, 800);
+        timer.current = window.setTimeout(() => void flush(), 800);
       },
       // Pictures uploaded by the owner stay on their device for now; web pictures show here.
       resolveFileUrl: async (url) => (fileIdFromUrl(url) ? "" : url),
       notify: (m) => toast(m),
     });
   }, [key, editable]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Saves this page. Someone else saved first: merge their version with this one (the newer edit
+   *  wins where both changed the same thing) and save again. False when it couldn't save. */
+  async function saveOnce(): Promise<boolean> {
+    try {
+      for (let tries = 0; ; tries++) {
+        const sent = current!.blocks ?? [];
+        const r = await share.save(source, { title: current!.title, blocks: sent, baseRev: rev.current });
+        if (r.ok) {
+          rev.current = r.rev;
+          base.current = sent;
+          return true;
+        }
+        if (tries >= 4) {
+          setSaving("error");
+          toast("Someone else changed this page. Load their version to keep editing.", { tone: "danger", action: { label: "Load", onClick: () => void load() }, duration: 12000 });
+          return false;
+        }
+        rev.current = r.rev;
+        const theirs = r.page.blocks ?? [];
+        setCurrent({ ...r.page, blocks: mergeBlocks(base.current, current!.blocks ?? [], theirs) });
+        base.current = theirs;
+      }
+    } catch (e) {
+      setSaving("error");
+      toast(e instanceof Error ? e.message : "Couldn't save your change.", { tone: "danger" });
+      return false;
+    }
+  }
 
   if (state === null)
     return (
@@ -140,7 +184,7 @@ export default function SharedPage({ source }: { source: SharedSource }) {
       </div>
     );
 
-  const page = current ?? state.page;
+  const page = live ?? state.page;
   const look = resolveLook(page.style, page.look);
   const style = look.style;
   // Uploaded cover pictures live on the owner's device; gradients and web pictures show here.
