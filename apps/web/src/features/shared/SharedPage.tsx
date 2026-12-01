@@ -192,7 +192,7 @@ export default function SharedPage({ source }: { source: SharedSource }) {
   return (
     <TooltipProvider>
       <div className={cn("min-h-dvh", style && "[background:var(--s-backdrop)]")} style={look.vars as any}>
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 px-4 surface-chip [border-radius:0]" data-print="hide">
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 px-4 chrome-panel rounded-none! shadow-[0_0.5px_0_var(--c-line-strong)]!" data-print="hide">
           <a href="/" className="flex items-center gap-2 rounded-md px-1 py-1 text-ink no-underline hover:bg-hover">
             <DovliMark size={24} />
             <span className="font-display font-bold max-[420px]:sr-only">Dovli</span>
