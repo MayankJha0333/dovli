@@ -26,6 +26,11 @@ export interface Settings {
   assistantMode: "suggest" | "edit";
   /** Standing instructions for the assistant ("Write in British English", "Keep it short"). */
   assistantPrefs: string;
+  /** Read the whiteboard's answers aloud, in the device's own voice. */
+  tutorVoice: boolean;
+  /** The voice to use, by its name on this device. Empty picks one that fits the language. */
+  tutorVoiceName: string;
+  tutorVoiceRate: "slow" | "normal" | "fast";
 }
 
 
@@ -37,7 +42,13 @@ export const DEFAULT_SETTINGS: Settings = {
   spellcheck: true,
   assistantMode: "suggest",
   assistantPrefs: "",
+  tutorVoice: false,
+  tutorVoiceName: "",
+  tutorVoiceRate: "normal",
 };
+
+/** In the desktop app the voice is the computer's own, so it starts switched on. */
+const onDesktop = () => typeof window !== "undefined" && !!(window as unknown as { dovliDesktop?: unknown }).dovliDesktop;
 
 
 function read(): Settings {
@@ -50,6 +61,9 @@ function read(): Settings {
       textSize: raw.textSize in TEXT_SCALE ? raw.textSize : "default",
       assistantMode: raw.assistantMode === "edit" ? "edit" : "suggest",
       assistantPrefs: typeof raw.assistantPrefs === "string" ? raw.assistantPrefs.slice(0, 1000) : "",
+      tutorVoice: typeof raw.tutorVoice === "boolean" ? raw.tutorVoice : onDesktop(),
+      tutorVoiceName: typeof raw.tutorVoiceName === "string" ? raw.tutorVoiceName.slice(0, 200) : "",
+      tutorVoiceRate: raw.tutorVoiceRate === "slow" || raw.tutorVoiceRate === "fast" ? raw.tutorVoiceRate : "normal",
     };
   } catch {
     return DEFAULT_SETTINGS;

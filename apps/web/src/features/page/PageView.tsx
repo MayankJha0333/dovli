@@ -156,21 +156,51 @@ export function PageView({ id }: { id: string }) {
   if (page.kind === "board")
     return (
       <div className="flex h-full flex-col">
-        <TopBar crumbs={crumbs} bareActions showCrumbs={trail.length > 0}>
+        {/* A whiteboard keeps everything in one bar, so the canvas gets the rest of the window:
+            the pages above it, then its icon and name (both editable right there), then "Edited…". */}
+        <TopBar
+          crumbs={trail.map((a) => (
+            <span key={a.id} className="contents">
+              <Crumb onClick={() => store.navigate({ name: "page", id: a.id })}>
+                <span className="font-serif text-ink-4">{a.mark}</span>
+                <span className="truncate">{displayTitle(a)}</span>
+              </Crumb>
+            </span>
+          ))}
+          showCrumbs={trail.length > 0}
+          bareActions
+          title={
+            // One pill, in the same style as the buttons beside it: icon, name (type to rename), and when it was edited.
+            <div className="flex h-9 min-w-0 items-center gap-0.5 pl-1 pr-3.5 chrome-pill">
+              <IconPicker
+                page={page}
+                trigger={
+                  <button
+                    type="button"
+                    aria-label="Change page icon"
+                    className="grid size-7 flex-none place-items-center rounded-full font-serif text-[15px] leading-none text-accent transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {page.mark}
+                  </button>
+                }
+              />
+              <input
+                id="page-title"
+                value={page.title}
+                onChange={(e) => store.updatePage(page.id, { title: e.target.value })}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === "Escape") && e.currentTarget.blur()}
+                placeholder="Untitled board"
+                aria-label="Page title"
+                size={Math.min(40, Math.max(13, page.title.length + 1))}
+                className="h-7 min-w-0 max-w-[44ch] rounded-sm border-0 bg-transparent px-1 text-base font-semibold text-ink outline-none [field-sizing:content] placeholder:font-medium placeholder:text-ink-4 hover:bg-hover focus:bg-hover"
+              />
+              <span aria-hidden="true" className="mx-1.5 h-3.5 w-px flex-none bg-line-strong max-[860px]:hidden" />
+              <span className="flex-none whitespace-nowrap text-xs text-ink-3 max-[860px]:hidden">Edited {timeAgo(page.updatedAt)}</span>
+            </div>
+          }
+        >
           {actions}
         </TopBar>
-        <div className="flex flex-none items-center gap-3 px-4 pb-3 pt-1 [border-bottom:1px_solid_var(--d-line)]">
-          <IconPicker
-            page={page}
-            trigger={
-              <button type="button" aria-label="Change page icon" className="flex-none rounded-sm transition-transform hover:brightness-95 active:scale-[0.97]">
-                <PageIconGlyph mark={page.mark} size="sm" />
-              </button>
-            }
-          />
-          <TitleField page={page} onEnter={() => (document.activeElement as HTMLElement)?.blur()} className="min-w-0 flex-1 text-2xl" />
-          <span className="whitespace-nowrap text-sm text-ink-3 max-[640px]:hidden">Edited {timeAgo(page.updatedAt)}</span>
-        </div>
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner label="Opening whiteboard" /></div>}>
           <Whiteboard key={page.id} page={page} />
         </Suspense>

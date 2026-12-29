@@ -10,7 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { blockToMarkdown, childrenOf, displayTitle, flattenBlocks, flowchartToMermaid, livePages, markdownToBlocks, mermaidScene, type Page } from "@dovli/core";
 import { REVIEWS, applyChanges, describeChange, findLoose, flowchartSummary, pageListing, type Change, type Review, type ReviewFocus, type TextDiagram } from "./assistantCore";
-import { aiHeaders, allowanceLeft, countUsage } from "./ai";
+import { aiFetch, allowanceLeft, countUsage } from "./ai";
 import { settings } from "./settings";
 import { store } from "./store";
 import { getActiveEditor, ui } from "./ui";
@@ -330,9 +330,7 @@ async function send(text: string, opts: { review?: ReviewFocus } = {}) {
 
   let res: Response;
   try {
-    res = await fetch("/api/ai/assistant", {
-      method: "POST",
-      headers: await aiHeaders(),
+    res = await aiFetch("/api/ai/assistant", {
       body: JSON.stringify({
         ...(opts.review ? { task: { type: "review", focus: opts.review } } : {}),
         messages: history.map((t) => ({ role: t.role, content: asHistory(t) })),

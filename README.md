@@ -74,6 +74,7 @@ you type, so it works offline, then syncs across the web and your phone when you
 
 **🧠 Think visually**
 - Whiteboards for free-form sketching
+- Ask me anything on a whiteboard: ask Dovi, a little paper bird, any question and it draws the answer as a flowchart, part by part, with notes, tables and diagrams you can edit. Play it back like a presentation, read aloud in your device's own voice
 - Flowcharts you can edit as diagrams
 - All pages as cards, a grid or a list, each shown as a small picture of itself
 

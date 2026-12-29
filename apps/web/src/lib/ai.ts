@@ -1,11 +1,14 @@
 // Talking to Dovli's AI routes (/api/ai and /api/ai/connection), and keeping a per-device count of
 // this month's use. When signed in, the server keeps the real count per account and enforces the
 // monthly Dovli AI allowance. People can also connect their own Groq, OpenRouter, Anthropic or OpenAI key:
-// with accounts, the server keeps it sealed; without accounts, it stays on this device.
+// with accounts, the server keeps it sealed; without accounts, it stays on this device. In the desktop
+// app they can use the Claude Code or Codex on their computer instead (localAI.ts).
 
 import { useSyncExternalStore } from "react";
 import { PROVIDERS, isOwnProvider, type ModelOption, type OwnProviderId, type ProviderId } from "./aiProviders";
 import { auth } from "./auth";
+import { localFetch, readChoice, saveChoice, type LocalChoice } from "./localAI";
+import { LOCAL_AI } from "./localAITypes";
 
 export { PROVIDERS, type OwnProviderId, type ProviderId };
 
@@ -35,6 +38,8 @@ export interface AIUsage {
   keyStorage: "account" | "device";
   /** False until the first answer from the server. */
   loaded: boolean;
+  /** Claude Code or Codex on this computer, when that's what answers instead (desktop app). */
+  local: LocalChoice | null;
 }
 
 const KEY = "dovli.ai.usage.v1";
@@ -56,10 +61,15 @@ let usage: AIUsage = {
   canConnect: false,
   keyStorage: "account",
   loaded: false,
+  local: null,
 };
+/** What the app sees: with an AI on this computer in use, it's ready whatever the server says. */
+const withLocal = (u: AIUsage, local: LocalChoice | null): AIUsage => (local ? { ...u, local, available: true, reason: null, loaded: true } : u);
+let view = withLocal(usage, readChoice());
 const listeners = new Set<() => void>();
-const set = (patch: Partial<AIUsage>) => {
+const set = (patch: Partial<AIUsage>, local = view.local) => {
   usage = { ...usage, ...patch };
+  view = withLocal(usage, local);
   listeners.forEach((l) => l());
 };
 
@@ -113,6 +123,18 @@ export async function aiHeaders(): Promise<Record<string, string>> {
   return h;
 }
 
+/** Use the Claude Code or Codex on this computer, or (null) go back to the AI set up in Dovli. */
+export function setLocalAI(choice: LocalChoice | null) {
+  saveChoice(choice);
+  set({}, choice);
+}
+
+/** One request to an AI route, answered by Dovli's server or by the AI on this computer. */
+export async function aiFetch(path: "/api/ai" | "/api/ai/assistant" | "/api/ai/tutor", init: { body: string; signal?: AbortSignal }): Promise<Response> {
+  if (view.local) return localFetch(view.local, path, init);
+  return fetch(path, { method: "POST", headers: await aiHeaders(), ...init });
+}
+
 /** Ask the server which AI is in use, whether it's ready, and how much is left this month. */
 export async function refreshUsage() {
   if (typeof window !== "undefined") readLocal();
@@ -143,15 +165,14 @@ export async function refreshUsage() {
   } catch {
     set({ available: false, loaded: true });
   }
-  return usage;
+  return view;
 }
 
 export class AIError extends Error {}
 
 export async function runAI(action: AIAction, text: string, opts: { language?: string; instruction?: string; focus?: string } = {}): Promise<string> {
-  const own = usage.provider !== "groq";
-  if (!own && usage.limit && usage.used >= usage.limit) throw new AIError("You've used this month's Dovli AI allowance. It resets on the 1st, or connect your own key in Settings → AI.");
-  const res = await fetch("/api/ai", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ action, text, ...opts }) });
+  if (!allowanceLeft()) throw new AIError("You've used this month's Dovli AI allowance. It resets on the 1st, or connect your own key in Settings → AI.");
+  const res = await aiFetch("/api/ai", { body: JSON.stringify({ action, text, ...opts }) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new AIError(data.error ?? "AI is not available right now. Please try again.");
   countUsage(data.own, (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0), data.used, data.limit);
@@ -166,9 +187,9 @@ export function countUsage(own: boolean, spent: number, used?: number, limit?: n
   set({});
 }
 
-/** Stop early when this month's Dovli AI allowance is used up. */
-export function allowanceLeft(): boolean {
-  return usage.provider !== "groq" || !usage.limit || usage.used < usage.limit;
+/** Stop early when this month's Dovli AI allowance is used up. `u` is useServerAI()'s for what only the server can do. */
+export function allowanceLeft(u: AIUsage = view): boolean {
+  return !!u.local || usage.provider !== "groq" || !usage.limit || usage.used < usage.limit;
 }
 
 /**
@@ -184,6 +205,7 @@ export async function connectProvider(provider: OwnProviderId, model: string, ke
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new AIError(data.error ?? "Couldn't connect. Please try again.");
   if (device && sendKey) setDeviceKey({ provider, model: data.model ?? model, key: sendKey });
+  setLocalAI(null);
   await refreshUsage();
 }
 
@@ -208,6 +230,7 @@ export async function setDovliModel(model: string) {
   const res = await fetch("/api/ai/connection", { method: "POST", headers: await aiHeaders(), body: JSON.stringify({ provider: "groq", model }) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new AIError(data.error ?? "Couldn't change the model. Please try again.");
+  setLocalAI(null);
   await refreshUsage();
 }
 
@@ -233,11 +256,17 @@ export async function disconnectProvider() {
       throw new AIError(data.error ?? "Couldn't remove the key. Please try again.");
     }
   }
+  setLocalAI(null);
   await refreshUsage();
 }
 
 /** "Dovli AI", "Claude (your key)" and so on, for labels. */
-export function aiLabel(u: Pick<AIUsage, "provider" | "model">): string {
+export function aiLabel(u: Pick<AIUsage, "provider" | "model" | "local">): string {
+  if (u.local) {
+    const { name, models } = LOCAL_AI[u.local.app];
+    const model = models.find((m) => m.id === u.local?.model)?.label ?? u.local.model;
+    return `${name}${model ? ` · ${model}` : ""}, on this computer`;
+  }
   if (u.provider === "groq") {
     const m = PROVIDERS.groq.models.find((x) => x.id === u.model);
     return m && m.id !== PROVIDERS.groq.defaultModel ? `Dovli AI · ${m.label}` : "Dovli AI";
@@ -247,12 +276,23 @@ export function aiLabel(u: Pick<AIUsage, "provider" | "model">): string {
   return `${model}, your ${p.name} key`;
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
 export function useAIUsage(): AIUsage {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+    subscribe,
+    () => view,
+    () => view,
+  );
+}
+
+/** The AI set up in Dovli, whatever this computer uses: for notes from a link, which the server writes. */
+export function useServerAI(): AIUsage {
+  return useSyncExternalStore(
+    subscribe,
     () => usage,
     () => usage,
   );

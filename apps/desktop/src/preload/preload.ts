@@ -28,6 +28,19 @@ const bridge: DesktopBridge = {
   },
   cancelGoogleSignIn: () => ipcRenderer.send(IPC.googleSignInCancel),
   setTheme: (theme) => ipcRenderer.send(IPC.setTheme, theme),
+  localAI: {
+    status: () => ipcRenderer.invoke(IPC.localAIStatus),
+    async run(id, request, onText) {
+      const listener = (_: unknown, from: string, text: string) => from === id && onText(text);
+      ipcRenderer.on(IPC.localAIText, listener);
+      try {
+        return await ipcRenderer.invoke(IPC.localAIRun, id, request);
+      } finally {
+        ipcRenderer.removeListener(IPC.localAIText, listener);
+      }
+    },
+    cancel: (id) => ipcRenderer.send(IPC.localAICancel, id),
+  },
   onCommand(cb) {
     const listener = (_: unknown, command: DesktopCommand) => cb(command);
     ipcRenderer.on(IPC.command, listener);

@@ -10,6 +10,11 @@ import { assistant, readSelection, revealBlock, useAssistant, type Chat, type Pa
 import { REVIEWS, changeTargets, describeChange, type Change, type ChangeKind, type Finding, type Severity } from "@/lib/assistantCore";
 import { DiagramHint, drawDiagram, useTextDiagram } from "./DiagramHint";
 import { aiLabel, useAIUsage } from "@/lib/ai";
+import { BoardAssistant } from "@/features/whiteboard/BoardAssistant";
+import "@/features/whiteboard/tutor.css";
+import { ModelChip } from "./ModelChip";
+import { drawNote } from "@/lib/boardActions";
+import { useWide } from "@/features/whiteboard/TutorDock";
 import { settings, useSettings } from "@/lib/settings";
 import { store, useStore } from "@/lib/store";
 import { useActiveEditor, useUI } from "@/lib/ui";
@@ -445,7 +450,7 @@ function Dots() {
 function Message({ turn }: { turn: Turn }) {
   if (turn.role === "user")
     return (
-      <div className="flex justify-end">
+      <div className="bchat-in flex justify-end">
         <div className="max-w-[86%] break-words rounded-[16px] rounded-br-[6px] bg-accent-soft px-3.5 py-2 text-base text-ink">
           {turn.quote && (
             <div className="mb-1.5 flex gap-1.5 border-l-2 border-accent pl-2 text-xs text-ink-2">
@@ -457,7 +462,7 @@ function Message({ turn }: { turn: Turn }) {
       </div>
     );
   return (
-    <div className="flex gap-2.5">
+    <div className="bchat-in flex gap-2.5">
       <span
         aria-hidden="true"
         className={cn("mt-0.5 grid size-6 flex-none place-items-center rounded-full", turn.error ? "bg-danger-soft text-danger" : "bg-accent-soft text-accent")}
@@ -484,7 +489,7 @@ function Message({ turn }: { turn: Turn }) {
 
 function Thinking() {
   return (
-    <div className="flex items-center gap-2.5" role="status" aria-label="The assistant is working">
+    <div className="bchat-in flex items-center gap-2.5" role="status" aria-label="The assistant is working">
       <span aria-hidden="true" className="grid size-6 flex-none place-items-center rounded-full bg-accent-soft text-accent">
         <Icon name="sparkles" size={13} />
       </span>
@@ -598,7 +603,13 @@ function Start({ onPick }: { onPick: (text: string) => void }) {
       ? []
       : empty
         ? FOR_EMPTY
-        : [...(diagram ? [{ icon: "board" as const, text: "Turn the text diagram into a real flowchart", run: () => drawDiagram(diagram) }] : []), ...FOR_TEXT];
+        : [
+            ...(diagram ? [{ icon: "board" as const, text: "Turn the text diagram into a real flowchart", run: () => drawDiagram(diagram) }] : []),
+            ...FOR_TEXT.slice(0, 2),
+            // A new whiteboard inside this page, with the page drawn out on it.
+            { icon: "board" as const, text: "Draw this page on a whiteboard", run: () => drawNote(page) },
+            ...FOR_TEXT.slice(2),
+          ];
   return (
     <div className="flex flex-col gap-5 px-1 pt-6">
       <div className="flex flex-col items-start gap-3">
@@ -618,8 +629,8 @@ function Start({ onPick }: { onPick: (text: string) => void }) {
       </div>
       {list.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {list.map((s) => (
-            <li key={s.text}>
+          {list.map((s, i) => (
+            <li key={s.text} className="bchat-in" style={{ animationDelay: `${90 + i * 40}ms` }}>
               <button
                 type="button"
                 onClick={() => (s.run ? s.run() : onPick(s.text))}
@@ -692,6 +703,8 @@ export function AssistantPanel() {
   const [showHistory, setShowHistory] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const wide = useWide();
+  const boardChat = wide && page?.kind === "board" && !page.deletedAt;
 
   // A conversation is about one page: each page shows its own recent one, or a fresh start.
   const pageId = page?.kind === "doc" && !page.deletedAt ? page.id : null;
@@ -743,6 +756,9 @@ export function AssistantPanel() {
   }, [draft, open]);
 
   if (!open) return null;
+  // On a whiteboard (in a window wide enough to sit beside it) the panel is Dovi's: ask anything,
+  // and the answer is drawn on the board and told here, part by part.
+  if (boardChat && page) return <BoardAssistant page={page} />;
 
   const send = (text = draft) => {
     if (!text.trim() || busy) return;
@@ -786,7 +802,7 @@ export function AssistantPanel() {
       )}
     >
       <header className="flex h-14 flex-none items-center gap-1 pl-4 pr-2">
-        <Icon name="sparkles" size={16} className="text-accent" />
+        <Icon name="sparkles" size={16} className={cn("text-accent", busy && "bchat-spark")} />
         <h2 className="m-0 flex-1 text-md font-semibold text-ink">{showHistory ? "History" : "Assistant"}</h2>
         <IconButton icon="history" label="Conversation history" aria-pressed={showHistory} onClick={() => setShowHistory((h) => !h)} />
         <IconButton
@@ -801,7 +817,7 @@ export function AssistantPanel() {
         <IconButton icon="close" label="Close assistant" shortcut={`${modKey()}J`} onClick={() => assistant.toggle(false)} />
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" aria-live="polite">
+      <div ref={scroller} className="assistant-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-4" aria-live="polite">
         {showHistory ? (
           <History onClose={() => setShowHistory(false)} />
         ) : turns.length ? (
@@ -832,7 +848,7 @@ export function AssistantPanel() {
             e.preventDefault();
             send();
           }}
-          className="rounded-md bg-panel shadow-sm transition-shadow focus-within:shadow-[0_0_0_2px_var(--d-accent)]"
+          className="assistant-box rounded-md bg-panel shadow-sm transition-shadow"
         >
           {diagram && !sel && !busy && !turns.some((t) => t.status === "pending") && <DiagramHint key={diagram.id} diagram={diagram} compact />}
           {sel && <SelectionChip selection={sel} onAsk={pick} />}
@@ -866,7 +882,7 @@ export function AssistantPanel() {
               type="submit"
               disabled={!draft.trim() || busy}
               aria-label="Send"
-              className="grid size-8 place-items-center rounded-full bg-accent text-accent-ink transition-[filter,opacity] hover:brightness-110 disabled:opacity-40"
+              className="assistant-send grid size-8 place-items-center rounded-full bg-accent text-accent-ink hover:brightness-110 disabled:opacity-40"
             >
               <Icon name="arrowUp" size={16} />
             </button>
@@ -874,7 +890,7 @@ export function AssistantPanel() {
         </form>
         <p className="m-0 mt-1.5 flex items-center gap-1 px-1 text-xs text-ink-4">
           <span className="truncate">{mode === "suggest" ? "You check changes before they're made." : "Changes are made straight away. Undo any time."}</span>
-          <span className="ml-auto flex-none">{usage.loaded ? aiLabel(usage) : ""}</span>
+          <ModelChip />
         </p>
       </div>
     </aside>

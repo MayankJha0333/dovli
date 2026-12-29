@@ -130,8 +130,9 @@ function snapshot(sheet: HTMLElement, title: string): string {
   return `<!doctype html><html${attrs(document.documentElement)}><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${pageCss()}<style>${PRINT_CSS}</style></head><body${attrs(document.body)}><div style="${escapeHtml(look)}">${clone.outerHTML}</div></body></html>`;
 }
 
-/** A whiteboard drawn as SVG markup on white, sized by its viewBox. "" when it's empty; throws when it can't be drawn. */
-export async function boardSvg(page: Page): Promise<string> {
+/** A whiteboard drawn as SVG markup (on white unless asked otherwise), sized by its viewBox. "" when it's empty; throws when it can't be drawn. */
+export async function boardSvg(page: Page, look: { background?: boolean; dark?: boolean } = {}): Promise<string> {
+  const { background = true, dark = false } = look;
   await import("./excalidraw");
   const { convertToExcalidrawElements, exportToSvg } = await import("@excalidraw/excalidraw");
   const board = page.board ?? {};
@@ -142,7 +143,7 @@ export async function boardSvg(page: Page): Promise<string> {
   const svg = await exportToSvg({
     elements: live,
     files: (board.files ?? {}) as any,
-    appState: { exportBackground: true, viewBackgroundColor: "#ffffff", exportWithDarkMode: false, exportPadding: 24 } as any,
+    appState: { exportBackground: background, viewBackgroundColor: "#ffffff", exportWithDarkMode: dark, exportPadding: 24 } as any,
   });
   svg.removeAttribute("width");
   svg.removeAttribute("height");

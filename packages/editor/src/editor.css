@@ -250,3 +250,20 @@
   100% { background: transparent; }
 }
 .dovli-editor .bn-block-outer.dovli-flash > .bn-block > .bn-block-content { animation: dovli-flash 1.2s ease-out; border-radius: 6px; }
+
+/* A whiteboard shown inside a page (blocks/pageLinks.tsx): its picture on a dotted board, to look around. */
+.dovli-board-card-view {
+  background-color: color-mix(in srgb, var(--d-well) 55%, var(--d-panel));
+  background-image: radial-gradient(color-mix(in srgb, var(--d-ink-4, #9aa0ad) 45%, transparent) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+.dovli-board-card-picture > svg { display: block; width: 100%; height: 100%; }
+.dovli-board-card-wait {
+  background: linear-gradient(90deg, var(--d-line) 0%, var(--d-line) 35%, color-mix(in srgb, var(--d-accent) 35%, var(--d-line)) 50%, var(--d-line) 65%, var(--d-line) 100%);
+  background-size: 260% 100%;
+}
+@keyframes dovli-board-card-wait { from { background-position: 180% 0; } to { background-position: -80% 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .dovli-board-card-picture { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .dovli-board-card-wait { animation: dovli-board-card-wait 1.4s ease-in-out infinite; }
+}

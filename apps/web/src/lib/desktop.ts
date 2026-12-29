@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { LocalAIId, LocalAIReply, LocalAIRequest, LocalAIStatus } from "./localAITypes";
 
 // Dovli for Mac and Windows (apps/desktop) runs this same app in its own window. Its preload script
 // puts this bridge on `window.dovliDesktop`; in a browser tab there is none. The app uses it for the
@@ -21,6 +22,13 @@ export interface DesktopBridge {
   cancelGoogleSignIn(): void;
   /** The current theme's colours, for the window's title bar and the next launch's first paint. */
   setTheme(theme: { bg: string; ink: string; dark: boolean }): void;
+  /** Claude Code and Codex on this computer (see lib/localAI.ts). */
+  localAI: {
+    status(): Promise<Record<LocalAIId, LocalAIStatus>>;
+    /** One request; `onText` gets each new piece of the answer. `id` is for cancel(). */
+    run(id: string, request: LocalAIRequest, onText: (text: string) => void): Promise<LocalAIReply>;
+    cancel(id: string): void;
+  };
   onCommand(cb: (command: DesktopCommand) => void): () => void;
   /** Runs before the window closes for good: finish writing to this device first. */
   onBeforeClose(cb: () => Promise<void>): void;

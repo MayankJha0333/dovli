@@ -12,6 +12,7 @@ apps/desktop
 │   ├── main.ts          window, menus, sign-in, updates, permissions
 │   ├── protocol.ts      app://dovli/: serves the built window, and forwards /api to Dovli's server
 │   ├── googleSignIn.ts  Google sign-in through the system browser (127.0.0.1 + PKCE)
+│   ├── localAI.ts       runs the Claude Code or Codex on this computer, for Settings → AI
 │   ├── windowState.ts   where the window was, and the theme's colours, between launches
 │   ├── menu.ts · contextMenu.ts · updater.ts · pages.ts
 ├── src/preload/     window.dovliDesktop, the only door between the window and the app
@@ -36,6 +37,11 @@ apps/desktop
   `dovli.in/desktop/sign-in` in the system browser, and gets back a one-time code on
   `127.0.0.1` that only it can redeem (see `apps/web/src/lib/server/desktopAuthCore.ts`). Email
   codes work right in the app.
+- **Claude Code and Codex**: Settings → AI can use the one already on this computer. Dovli never
+  reads a key or a sign-in. It asks the login shell for its `PATH`, finds `claude` or `codex` there,
+  and runs it once per request with the program's own sign-in, its tools off and an empty folder
+  to work in. The prompts are the server's own (`apps/web/src/lib/aiTasks.ts`), and nothing goes
+  through Dovli's server. Notes from a link still use the server's AI.
 - **Closing**: the window finishes writing to disk before it goes. On a Mac, closing the window
   keeps Dovli running (and syncing) in the Dock, as Mac apps do; ⌘Q quits.
 

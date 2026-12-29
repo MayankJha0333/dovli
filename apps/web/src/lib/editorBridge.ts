@@ -31,6 +31,8 @@ connectEditor({
   // "Ask AI" over selected text opens the assistant drawer, with the selection attached.
   openAI: () => assistant.askAboutSelection(),
   openTag: (tag) => store.navigate({ name: "tag", tag }),
+  // The drawing library is only loaded when a whiteboard card is actually on screen.
+  boardPicture: async (page, dark) => (await import("./pdf")).boardSvg(page, { background: false, dark }),
   notify: (message) => toast(message),
 });
 

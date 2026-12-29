@@ -167,7 +167,7 @@ function collect(v: any): { reply: string; raw: any[] } | null {
 }
 
 /** Every way the AI's answer might hold JSON: as it is, inside a code fence, or with chatter around it. */
-function jsonCandidates(raw: string): unknown[] {
+export function jsonCandidates(raw: string): unknown[] {
   const text = raw.trim();
   const tries = [text, text.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "")];
   for (const [open, close] of [["{", "}"], ["[", "]"]]) {
@@ -505,9 +505,13 @@ export function changeTargets(c: Change, ids: string[]): string[] {
  * JSON ({"reply": "...", "changes": [...]}): this reads the "reply" string before the JSON is
  * complete. An answer that isn't JSON at all is shown as it comes.
  */
-/** `count` names the key that starts each item being written: "op" for changes, "severity" for review findings. */
-export function replyStream(count = "op") {
+/**
+ * `count` names the key that starts each item being written: "op" for changes, "severity" for review
+ * findings. `keys` are the names the reply's text may have ("say" for the whiteboard tutor).
+ */
+export function replyStream(count = "op", keys = "reply|message") {
   const counter = new RegExp(`"${count}"\\s*:`, "g");
+  const opener = new RegExp(`"(?:${keys})"\\s*:\\s*"`);
   let buf = "";
   let start = -1; // where the reply's text begins in buf
   let plain: boolean | null = null;
@@ -520,7 +524,7 @@ export function replyStream(count = "op") {
       }
       if (plain) return { reply: buf.trim(), changes: 0 };
       if (start < 0) {
-        const m = /"(?:reply|message)"\s*:\s*"/.exec(buf);
+        const m = opener.exec(buf);
         if (m) start = m.index + m[0].length;
       }
       let reply = "";

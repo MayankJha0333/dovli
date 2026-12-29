@@ -37,6 +37,11 @@ export interface EditorBridge {
   openAI?(selection: AISelection): void;
   /** Open the page list for a #tag. */
   openTag?(tag: string): void;
+  /**
+   * A whiteboard as a picture (SVG markup) for its card inside a page. "" when the board is empty.
+   * Missing where boards can't be drawn (then the card shows without a picture).
+   */
+  boardPicture?(page: Page, dark: boolean): Promise<string>;
   /** Show a short message. */
   notify?(message: string): void;
 }

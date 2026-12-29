@@ -1,10 +1,13 @@
 import "@/lib/excalidraw";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw, convertToExcalidrawElements, MainMenu } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import type { Page } from "@dovli/core";
 import { useIsDark } from "@dovli/editor";
 import { store } from "@/lib/store";
+import { tutor, useTutor } from "@/lib/tutor";
+import { TutorDock } from "./TutorDock";
+import { makePainter } from "./tutorPaint";
 
 /** A cheap fingerprint so we only save when shapes really changed. */
 function fingerprint(elements: readonly any[]) {
@@ -52,15 +55,25 @@ export default function Whiteboard({ page }: { page: Page }) {
     store.updatePage(page.id, { board: { ...board, elements: converted.current, skeleton: undefined } }, false);
     converted.current = null;
   }, [page.id]);
+
+  // The tutor draws its lessons through the board itself (see lib/tutor.ts).
+  const [api, setApi] = useState<any>(null);
+  // While a lesson plays back, the board only shows part of itself: nothing is edited or saved.
+  const playing = !!useTutor(page.id).playing;
+  useEffect(() => (api ? tutor.attach(page.id, makePainter(api)) : undefined), [api, page.id]);
+
   return (
     <div className="dovli-canvas relative min-h-0 flex-1">
       <Excalidraw
         key={page.id}
         autoFocus
+        excalidrawAPI={setApi}
+        viewModeEnabled={playing}
         initialData={initialData as any}
         theme={dark ? "dark" : "light"}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false } }}
         onChange={(elements, _appState, files) => {
+          if (tutor.get(page.id).playing) return;
           const print = fingerprint(elements);
           if (print === lastPrint.current) return;
           lastPrint.current = print;
@@ -80,6 +93,7 @@ export default function Whiteboard({ page }: { page: Page }) {
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>
+      {api && <TutorDock page={page} />}
     </div>
   );
 }

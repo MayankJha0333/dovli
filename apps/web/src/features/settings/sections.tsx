@@ -2,12 +2,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { timeAgo } from "@dovli/core";
 import { APP_THEMES, getTheme, SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME, type ThemePreference } from "@dovli/theme";
 import { Button, Field, Icon, Input, Kbd, Pill, RadioCard, RadioCards, Segmented, Spinner, Switch, cn, inputStyles, modKey, toast } from "@dovli/ui";
-import { PROVIDERS, connectProvider, disconnectProvider, refreshUsage, setDovliModel, useAIUsage, type OwnProviderId, type ProviderId } from "@/lib/ai";
+import { PROVIDERS, connectProvider, disconnectProvider, refreshUsage, setDovliModel, setLocalAI, useAIUsage, type OwnProviderId, type ProviderId } from "@/lib/ai";
 import { auth, useAuth } from "@/lib/auth";
+import { desktop } from "@/lib/desktop";
+import { LOCAL_AI, LOCAL_AI_IDS, isLocalAI, isModelName, type LocalAIEffort, type LocalAIId, type LocalAIStatus } from "@/lib/localAITypes";
+import type { LocalChoice } from "@/lib/localAI";
 import { backupFile, createBackup, listBackups, parseBackupFile, restoreBackup } from "@/lib/backups";
 import { clearDevice, deleteUnowned, moveUnownedIntoAccount, perAccountStorage, unownedPageCount, type Backup } from "@/lib/db";
 import { storageUsed } from "@/lib/files";
 import { settings, useSettings, type TextSize } from "@/lib/settings";
+import { pickVoice, useSpeaking, useVoices, voice } from "@/lib/voice";
 import { store } from "@/lib/store";
 import { cloudConfigured } from "@/lib/supabase";
 import { sync, useSyncStatus } from "@/lib/sync";
@@ -515,6 +519,59 @@ function AssistantPrefs() {
   );
 }
 
+/** Reading the whiteboard's answers aloud with the device's own voices. */
+function VoiceGroup() {
+  const on = useSettings((x) => x.tutorVoice);
+  const name = useSettings((x) => x.tutorVoiceName);
+  const rate = useSettings((x) => x.tutorVoiceRate);
+  const list = useVoices();
+  const speaking = useSpeaking();
+  useEffect(() => () => voice.stop(), []);
+  if (!voice.available()) return null;
+  const auto = pickVoice("hello", "", list);
+  const sample = "Hi, I'm Dovi. Ask me anything, and I'll draw the answer and talk you through it.";
+
+  return (
+    <Group title="Voice" description="On a whiteboard, Dovi can read each part of an answer aloud while drawing it. It uses the voices already on this device, so it works offline and nothing is sent anywhere.">
+      <Row label="Read answers aloud" hint="You can also switch this from the speaker button on the whiteboard.">
+        <Switch checked={on} onCheckedChange={(v) => settings.set({ tutorVoice: v })} label="Read answers aloud" />
+      </Row>
+      <Row label="Voice" hint={list.length ? "More voices can be added in your device's settings (on a Mac: System Settings → Accessibility → Spoken Content)." : "This device has no voices installed."}>
+        <select
+          value={list.some((v) => v.name === name) ? name : ""}
+          onChange={(e) => settings.set({ tutorVoiceName: e.target.value })}
+          disabled={!list.length}
+          aria-label="Voice"
+          className={cn(inputStyles, "h-9 w-[240px] max-w-[50vw] flex-none")}
+        >
+          <option value="">Automatic{auto ? ` (${auto.name})` : ""}</option>
+          {list.map((v) => (
+            <option key={`${v.name}|${v.lang}`} value={v.name}>
+              {v.name} · {v.lang}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Speed">
+        <Segmented
+          label="Voice speed"
+          value={rate}
+          onValueChange={(v) => settings.set({ tutorVoiceRate: v })}
+          options={[
+            { value: "slow", label: "Slow" },
+            { value: "normal", label: "Normal" },
+            { value: "fast", label: "Fast" },
+          ]}
+        />
+      </Row>
+      <Button variant="secondary" size="sm" disabled={!list.length} onClick={() => (speaking ? voice.stop() : void voice.speak(sample, { force: true }))} className="self-start">
+        <Icon name={speaking ? "close" : "play"} size={14} />
+        {speaking ? "Stop" : "Hear this voice"}
+      </Button>
+    </Group>
+  );
+}
+
 export function AI() {
   const u = useAIUsage();
   const a = useAuth((x) => x.status);
@@ -522,14 +579,15 @@ export function AI() {
     void refreshUsage();
   }, [a]);
   // The card that's open: starts on the AI in use.
-  const [choice, setChoice] = useState<ProviderId>(u.provider);
+  const inUse = u.local?.app ?? u.provider;
+  const [choice, setChoice] = useState<ProviderId | LocalAIId>(inUse);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     if (u.loaded && !seen) {
-      setChoice(u.provider);
+      setChoice(inUse);
       setSeen(true);
     }
-  }, [u.loaded, u.provider, seen]);
+  }, [u.loaded, inUse, seen]);
 
   const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
   const resets = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1).toLocaleDateString(undefined, { day: "numeric", month: "long" });
@@ -550,9 +608,20 @@ export function AI() {
     );
 
   const letter = (t: string) => <span className="font-serif text-base font-semibold">{t}</span>;
-  const marks: Record<ProviderId, ReactNode> = { groq: <Icon name="sparkles" size={18} />, groqcloud: letter("G"), openrouter: letter("OR"), anthropic: letter("A"), openai: letter("O") };
+  const marks: Record<ProviderId | LocalAIId, ReactNode> = {
+    groq: <Icon name="sparkles" size={18} />,
+    groqcloud: letter("G"),
+    openrouter: letter("OR"),
+    anthropic: letter("A"),
+    openai: letter("O"),
+    "claude-code": <Icon name="code" size={18} />,
+    codex: <Icon name="code" size={18} />,
+  };
   const order: ProviderId[] = ["groq", "groqcloud", "openrouter", "anthropic", "openai"];
-  const cards = order.map((id) => ({ id, mark: marks[id], title: PROVIDERS[id].name, text: PROVIDERS[id].blurb }));
+  const cards = [
+    ...order.map((id) => ({ id, mark: marks[id], title: PROVIDERS[id].name, text: PROVIDERS[id].blurb })),
+    ...(desktop?.localAI ? LOCAL_AI_IDS.map((id) => ({ id, mark: marks[id], title: LOCAL_AI[id].name, text: LOCAL_AI[id].blurb })) : []),
+  ];
 
   return (
     <div className="flex flex-col gap-6">
@@ -560,7 +629,15 @@ export function AI() {
         title="AI provider"
         description="Choose which AI does the writing help and the assistant. Dovli AI is ready to go. With your own key, the provider bills you directly and there's no monthly limit."
       >
-        <RadioCards value={choice} onValueChange={(v) => setChoice(v as ProviderId)} label="AI provider" className="grid grid-cols-3 gap-2 max-[720px]:grid-cols-2 max-[480px]:grid-cols-1">
+        <RadioCards
+          value={choice}
+          onValueChange={(v) => {
+            setSeen(true); // picked before the server answered: keep the pick
+            setChoice(v as ProviderId | LocalAIId);
+          }}
+          label="AI provider"
+          className="grid grid-cols-3 gap-2 max-[720px]:grid-cols-2 max-[480px]:grid-cols-1"
+        >
           {cards.map((c) => (
             <RadioCard key={c.id} value={c.id} className="bg-well p-3.5">
               <span className="grid size-9 place-items-center rounded-md bg-panel text-ink-2 shadow-sm" aria-hidden="true">
@@ -570,15 +647,36 @@ export function AI() {
                 <span className="text-base font-semibold text-ink">{c.title}</span>
                 <span className="text-sm leading-snug text-ink-3">{c.text}</span>
               </span>
-              {u.loaded && u.provider === c.id && (u.provider !== "groq" || u.dovliAI) && <Pill tone="accent" className="self-start">In use</Pill>}
+              {u.loaded && inUse === c.id && (inUse !== "groq" || u.dovliAI) && <Pill tone="accent" className="self-start">In use</Pill>}
             </RadioCard>
           ))}
         </RadioCards>
 
-        {choice === "groq" ? <DovliAIPanel pct={pct} resets={resets} /> : <OwnKeyPanel key={choice} provider={choice} />}
+        {isLocalAI(choice) ? (
+          <LocalAIPanel key={choice} id={choice} />
+        ) : u.local && choice === u.provider && (choice !== "groq" || u.dovliAI) ? (
+          <div className="flex flex-col items-start gap-3 rounded-lg bg-well p-4 text-sm text-ink-2">
+            <p className="m-0">You're using {LOCAL_AI[u.local.app].name} on this computer.</p>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLocalAI(null);
+                toast(`Switched to ${PROVIDERS[choice].name}`);
+              }}
+            >
+              Switch to {PROVIDERS[choice].name}
+            </Button>
+          </div>
+        ) : choice === "groq" ? (
+          <DovliAIPanel pct={pct} resets={resets} />
+        ) : (
+          <OwnKeyPanel key={choice} provider={choice} />
+        )}
       </Group>
 
       <AssistantPrefs />
+
+      <VoiceGroup />
 
       <Group title="Your notes and AI">
         <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-ink-2">
@@ -674,6 +772,168 @@ function DovliAIPanel({ pct, resets }: { pct: number; resets: string }) {
           />
         )}
       </Field>
+    </div>
+  );
+}
+
+/** Which model the program answers with, and (Codex) how hard it thinks. */
+function LocalAIOptions({ id }: { id: LocalAIId }) {
+  const { local } = useAIUsage();
+  const info = LOCAL_AI[id];
+  const listed = info.models.some((m) => m.id === local?.model);
+  const [custom, setCustom] = useState(local?.model && !listed ? local.model : "");
+  if (!local || local.app !== id) return null;
+  const set = (patch: Partial<LocalChoice>) => setLocalAI({ ...local, ...patch });
+  const typed = custom.trim();
+  const bad = !!typed && !isModelName(typed);
+  return (
+    <div className="flex w-full flex-col gap-3 rounded-md bg-panel p-3.5 shadow-sm">
+      {info.models.length > 0 && (
+        <Row label="Model" hint="Faster models answer sooner. Bigger ones are better at long or tricky pages.">
+          <Segmented
+            label="Model"
+            value={listed ? (local.model ?? "") : ""}
+            onValueChange={(model) => {
+              setCustom("");
+              set({ model });
+            }}
+            options={info.models.map((m) => ({ value: m.id, label: m.label }))}
+          />
+        </Row>
+      )}
+      <Row label={info.models.length ? "Another model" : "Model"} hint={`Optional. A model name exactly as ${info.name} takes it. Leave empty for ${info.models.length ? "the choice above" : `${info.name}'s own default`}.`}>
+        <span className="flex flex-none flex-col items-end gap-1">
+          <input
+            value={custom}
+            onChange={(e) => {
+              const v = e.target.value;
+              setCustom(v);
+              const name = v.trim();
+              if (!name) set({ model: info.defaultModel });
+              else if (isModelName(name)) set({ model: name });
+            }}
+            placeholder={id === "codex" ? "Codex default" : "e.g. a full model name"}
+            aria-label={`${info.name} model name`}
+            aria-invalid={bad}
+            spellCheck={false}
+            className={cn(inputStyles, "h-9 w-[220px] max-w-[46vw] font-mono text-sm")}
+          />
+          {bad && <span className="text-xs text-danger">Letters, numbers, dots and dashes only.</span>}
+        </span>
+      </Row>
+      {id === "codex" && (
+        <Row label="Thinking" hint="Low answers fastest. High takes longer and uses more of your Codex limit.">
+          <Segmented
+            label="Thinking effort"
+            value={local.effort ?? "low"}
+            onValueChange={(effort) => set({ effort: effort as LocalAIEffort })}
+            options={[
+              { value: "low", label: "Low" },
+              { value: "medium", label: "Medium" },
+              { value: "high", label: "High" },
+            ]}
+          />
+        </Row>
+      )}
+    </div>
+  );
+}
+
+/** Claude Code or Codex on this computer: whether it's here and signed in, and using it. */
+function LocalAIPanel({ id }: { id: LocalAIId }) {
+  const { local } = useAIUsage();
+  const info = LOCAL_AI[id];
+  const using = local?.app === id;
+  const company = id === "codex" ? "OpenAI" : "Anthropic";
+  const [status, setStatus] = useState<LocalAIStatus | "checking" | "failed">("checking");
+  const check = async () => {
+    setStatus("checking");
+    try {
+      setStatus((await desktop!.localAI.status())[id]);
+    } catch {
+      setStatus("failed");
+    }
+  };
+  useEffect(() => {
+    void check();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const stop = using && (
+    <Button
+      variant="secondary"
+      onClick={() => {
+        setLocalAI(null);
+        toast(`Stopped using ${info.name}`);
+      }}
+    >
+      Stop using {info.name}
+    </Button>
+  );
+
+  if (status === "checking")
+    return (
+      <div role="status" className="flex items-center gap-2 rounded-lg bg-well p-4 text-sm text-ink-2">
+        <Spinner /> Looking for {info.name} on this computer…
+      </div>
+    );
+  if (status !== "ready")
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-lg bg-well p-4 text-sm text-ink-2">
+        <div>
+          <p className="m-0 font-semibold text-ink">
+            {status === "missing" ? `${info.name} isn't on this computer` : status === "signed-out" ? `${info.name} is signed out` : `Couldn't check for ${info.name}`}
+          </p>
+          <p className="m-0 mt-1">
+            {status === "missing" ? (
+              <>
+                <a href={info.installUrl} target="_blank" rel="noreferrer noopener" className="font-semibold text-accent underline-offset-2 hover:underline">
+                  Install {info.name}
+                </a>
+                , sign in to it, then check again.
+              </>
+            ) : status === "signed-out" ? (
+              <>
+                Run <code className="font-mono text-xs">{info.signIn}</code> in a terminal, then check again.
+              </>
+            ) : (
+              "Try again in a moment."
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => void check()}>
+            Check again
+          </Button>
+          {stop}
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-start gap-4 rounded-lg bg-well p-4">
+      <div className="flex items-center gap-3">
+        <span className="grid size-8 flex-none place-items-center rounded-full bg-panel text-ok shadow-sm" aria-hidden="true">
+          <Icon name="check" size={15} />
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 text-base font-semibold text-ink">{using ? `Using ${info.name}` : `${info.name} is ready`}</p>
+          <p className="m-0 text-sm text-ink-3">
+            It uses its own sign-in, and counts towards your limits there. Your text goes from this computer to {company}, not through Dovli. Notes from a link still use the AI set up in Dovli.
+          </p>
+        </div>
+      </div>
+      {using && <LocalAIOptions id={id} />}
+      {stop || (
+        <Button
+          variant="primary"
+          onClick={() => {
+            setLocalAI({ app: id, model: info.defaultModel });
+            toast(`Using ${info.name}`);
+          }}
+        >
+          Use {info.name}
+        </Button>
+      )}
     </div>
   );
 }

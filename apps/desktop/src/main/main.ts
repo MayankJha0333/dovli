@@ -4,9 +4,11 @@ import { pathToFileURL } from "node:url";
 import { BrowserWindow, Menu, app, autoUpdater, clipboard, ipcMain, nativeTheme, net, powerMonitor, protocol, screen, session, shell } from "electron";
 import { SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME, getTheme } from "@dovli/theme";
 import type { DesktopCommand } from "@/lib/desktop";
+import type { LocalAIReply } from "@/lib/localAITypes";
 import { CONFIG_ARG, IPC, type BridgeConfig, type GoogleSignInReply } from "../shared/ipc";
 import { contextActions, contextMenuTemplate } from "./contextMenu";
 import { startGoogleSignIn, type GoogleSignIn } from "./googleSignIn";
+import { createLocalAI, parseLocalRequest } from "./localAI";
 import { menuTemplate } from "./menu";
 import { APP_ORIGIN, APP_SCHEME, createAppProtocol } from "./protocol";
 import { setupUpdates } from "./updater";
@@ -241,6 +243,21 @@ void app.whenReady().then(() => {
     win.setBackgroundColor(theme.bg);
     if (windows) win.setTitleBarOverlay({ color: theme.bg, symbolColor: theme.ink, height: BAR.win });
   });
+
+  const localAI = createLocalAI();
+  ipcMain.handle(IPC.localAIStatus, (e) => {
+    if (!win || e.sender !== win.webContents) throw new Error("Not allowed");
+    return localAI.status();
+  });
+  ipcMain.handle(IPC.localAIRun, async (e, id: unknown, raw: unknown): Promise<LocalAIReply> => {
+    const request = parseLocalRequest(raw);
+    if (!win || e.sender !== win.webContents || typeof id !== "string" || !request) return { error: "That request didn't make sense." };
+    return localAI.run(id, request, (text) => !e.sender.isDestroyed() && e.sender.send(IPC.localAIText, id, text));
+  });
+  ipcMain.on(IPC.localAICancel, (e, id: unknown) => {
+    if (win && e.sender === win.webContents && typeof id === "string") localAI.cancel(id);
+  });
+  app.on("will-quit", () => localAI.stopAll());
 
   // Back from sleep: the network is usually back too, so check for changes straight away.
   powerMonitor.on("resume", () => send("sync-now"));

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getStyle } from "@dovli/theme";
 import { Button, Dialog, Field, Input, Segmented, Spinner, toast, type IconName } from "@dovli/ui";
-import { aiLabel, allowanceLeft, useAIUsage } from "@/lib/ai";
+import { aiLabel, allowanceLeft, useServerAI } from "@/lib/ai";
 import { useAuth } from "@/lib/auth";
 import { makePageFromLink, type LinkNotesMode } from "@/lib/linkNotes";
 import { store } from "@/lib/store";
@@ -29,7 +29,7 @@ const MODES: Record<LinkNotesMode, { label: string; icon: IconName; hint: string
 /** "Notes from a link": paste a web page's address, and get a page of notes (or the article itself). */
 export function LinkNotesDialog() {
   const target = useUI((s) => s.linkNotes);
-  const usage = useAIUsage();
+  const usage = useServerAI();
   const signedOut = useAuth((a) => a.status === "signed-out");
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<LinkNotesMode>("notes");
@@ -58,7 +58,7 @@ export function LinkNotesDialog() {
       ? ""
       : !usage.available
         ? "AI isn't set up here yet. Connect your own AI key, or choose Full article."
-        : !allowanceLeft()
+        : !allowanceLeft(usage)
           ? "You've used this month's Dovli AI allowance. It resets on the 1st. You can still save the full article."
           : "";
 

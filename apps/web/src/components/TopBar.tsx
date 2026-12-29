@@ -11,12 +11,15 @@ import { newPage } from "@/features/pages/actions";
  */
 export function TopBar({
   crumbs,
+  title,
   children,
   className,
   bareActions,
   showCrumbs = false,
 }: {
   crumbs?: ReactNode;
+  /** Shown in the bar itself, after the breadcrumbs (a whiteboard's icon, name and "Edited…"). */
+  title?: ReactNode;
   children?: ReactNode;
   className?: string;
   bareActions?: boolean;
@@ -43,9 +46,18 @@ export function TopBar({
         />
       )}
       <IconButton icon="plus" label="New page" className="flex-none !rounded-full chrome-pill" onClick={() => newPage("doc")} />
-      <nav aria-label="Breadcrumb" className={cn("flex h-9 min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 chrome-pill", !showCrumbs && "min-[861px]:hidden")}>
+      <nav
+        aria-label="Breadcrumb"
+        className={cn(
+          "flex h-9 min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 chrome-pill empty:hidden",
+          !showCrumbs && "min-[861px]:hidden",
+          // With the name in the bar, the trail only holds the pages above; on a phone those are hidden, so the pill goes too.
+          title && "flex-none max-[640px]:hidden",
+        )}
+      >
         {crumbs}
       </nav>
+      {title && <div className="flex min-w-0 flex-1 items-center">{title}</div>}
       {bareActions ? (
         <div className="ml-auto flex flex-none items-center">{children}</div>
       ) : (
