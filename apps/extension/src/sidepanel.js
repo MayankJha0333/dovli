@@ -130,6 +130,12 @@ const TITLE_FONTS = {
   sans: ["var(--font)", "normal", "700"],
   mono: ["var(--mono)", "normal", "500"],
   display: ["var(--font)", "normal", "800"],
+  humanist: ["var(--font)", "normal", "700"],
+  editorial: ["var(--serif)", "normal", "600"],
+  slab: ["var(--serif)", "normal", "700"],
+  geometric: ["var(--font)", "normal", "600"],
+  condensed: ['"Arial Narrow", var(--font)', "normal", "600"],
+  hand: ['"Segoe Print", "Bradley Hand", var(--serif)', "normal", "700"],
 };
 
 /** Dress the drawer in the page's own style: its backdrop art, paper, ink, accent and title font. */

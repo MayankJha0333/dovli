@@ -1,8 +1,9 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, type MouseEventHandler, type ReactNode } from "react";
 import { displayTitle, previewLines, timeAgo, type BoardData, type Page, type Template } from "@dovli/core";
 import { coverPreset, getStyle, resolveLook, styleVars, type PageStyle } from "@dovli/theme";
 import { cn } from "@dovli/ui";
-import { store, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import { linkProps } from "@/features/workspace/linkProps";
 
 export type Sketch = { shapes: { id: string; type: string; x: number; y: number; width: number; height: number; fill: boolean }[]; edges: [string, string][] };
 
@@ -93,6 +94,8 @@ export function DocCard({
   meta,
   preview,
   onClick,
+  onAuxClick,
+  onMouseDown,
   look,
   cover,
 }: {
@@ -100,13 +103,15 @@ export function DocCard({
   mark: string;
   meta: string;
   preview: ReactNode;
-  onClick: () => void;
+  onClick: MouseEventHandler;
+  onAuxClick?: MouseEventHandler;
+  onMouseDown?: MouseEventHandler;
   look?: PageStyle | null;
   cover?: string | null;
 }) {
   const preset = coverPreset(cover);
   return (
-    <button type="button" className="group flex min-w-0 flex-col gap-2.5 text-left text-ink" onClick={onClick}>
+    <button type="button" className="group flex min-w-0 flex-col gap-2.5 text-left text-ink" onClick={onClick} onAuxClick={onAuxClick} onMouseDown={onMouseDown}>
       <span
         aria-hidden="true"
         style={look ? (styleVars(look) as any) : undefined}
@@ -154,7 +159,7 @@ export function PageCard({ page }: { page: Page }) {
       title={displayTitle(page)}
       mark={page.mark}
       meta={`${timeAgo(Math.max(page.updatedAt, page.lastOpenedAt ?? 0))}${parent ? `, in ${displayTitle(parent)}` : ""}`}
-      onClick={() => store.navigate({ name: "page", id: page.id })}
+      {...linkProps({ name: "page", id: page.id })}
       look={page.kind === "doc" ? resolveLook(page.style, page.look).style : null}
       cover={page.cover}
       preview={page.kind === "board" ? <BoardSketch sketch={sketchOf(page.board)} /> : <DocPreview title={displayTitle(page)} blocks={page.blocks ?? []} />}

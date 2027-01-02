@@ -11,11 +11,13 @@
 //   ![caption](url)         picture           <callout tone="tip" emoji="💡">text</callout>
 //   > [!TIP] text           also a callout    <small>text</small>  small grey caption text
 //   <embed url="…"/>        link preview      <page id="…" title="…"/>  a page inside this one
+//                                             (layout="row|preview": the size of its card)
 //   <block id="…" type="…"/>  any other block (whiteboard sketch, data table, file): kept as it is
 //   **bold** *italic* ~~strike~~ `code` <u>underline</u> ==highlight== [link](https://…)
 //   [Title](dovli:page/ID) or [[Title]]   a link to another Dovli page            <br>  line break
 
 import { classify, toEmbedProps } from "./links";
+import { SUBPAGE_LAYOUTS, subpageFill } from "./types";
 
 /** A flowchart block's scene that is still Mermaid text. The editor turns it into shapes the first time it shows. */
 export const mermaidScene = (code: string) => JSON.stringify({ mermaid: code.trim().slice(0, 20_000) });
@@ -254,7 +256,9 @@ export function markdownToInline(src: string, opts: ToBlocksOptions = {}, styles
     if (ch === "[") {
       const close = pair("[", "]", i + 1);
       if (close > i && src[close + 1] === "(") {
-        const paren = src.indexOf(")", close + 2);
+        // An address can have brackets of its own: wiki/Foo_(bar)
+        const whole = /^(?:[^()\s]|\([^()\s]*\))*(?=\))/.exec(src.slice(close + 2));
+        const paren = whole ? close + 2 + whole[0].length : src.indexOf(")", close + 2);
         if (paren > close) {
           const label = src.slice(i + 1, close);
           const href = src.slice(close + 2, paren).trim().replace(/^<|>$/g, "");
@@ -366,8 +370,11 @@ export function blockToMarkdown(b: any, n = 1): string[] {
       const href = p.link || p.url;
       return href ? [`<embed url="${attr(href)}"${p.title ? ` title="${attr(p.title)}"` : ""}/>`] : [];
     }
-    case "subpage":
-      return [`<page id="${attr(p.pageId)}"/>`];
+    case "subpage": {
+      const layout = p.layout && p.layout !== "card" ? ` layout="${attr(p.layout)}"` : "";
+      const fill = subpageFill(p.fill) !== "default" ? ` fill="${attr(p.fill)}"` : "";
+      return [`<page id="${attr(p.pageId)}"${layout}${fill}/>`];
+    }
     case "paragraph":
       return [/^(#{1,6}\s|[-+*]\s|\d+[.)]\s|>|```|---$|\|)/.test(text) ? `\\${text}` : text];
     default: {
@@ -514,7 +521,10 @@ export function markdownToBlocks(markdown: string, opts: ToBlocksOptions = {}): 
       const a = readAttrs(tag[2]);
       const kind = tag[1].toLowerCase();
       const kept = a.id ? opts.existing?.get(a.id) : undefined;
-      if (kind === "page" && a.id) place(kept?.type === "subpage" ? { ...kept, children: [] } : { id: newId(), type: "subpage", props: { pageId: a.id }, children: [] }, indent);
+      const layout = SUBPAGE_LAYOUTS.find((l) => l === a.layout);
+      const fill = subpageFill(a.fill);
+      const card = { pageId: a.id, ...(layout ? { layout } : {}), ...(fill !== "default" ? { fill } : {}) };
+      if (kind === "page" && a.id) place(kept?.type === "subpage" ? { ...kept, children: [] } : { id: newId(), type: "subpage", props: card, children: [] }, indent);
       else if (kind === "embed" && a.url) place({ id: newId(), type: "embed", props: toEmbedProps(classify(a.url), "loading"), children: [] }, indent);
       else if (kept) place({ ...kept, children: [] }, indent);
       para = null;
@@ -526,7 +536,7 @@ export function markdownToBlocks(markdown: string, opts: ToBlocksOptions = {}): 
       para = null;
       continue;
     }
-    const image = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/.exec(text);
+    const image = /^!\[([^\]]*)\]\(((?:\([^()\s]*\)|[^)\s])+)(?:\s+"[^"]*")?\)\s*$/.exec(text);
     if (image) {
       place({ id: newId(), type: "image", props: { url: image[2], caption: image[1].replace(/\\(.)/g, "$1"), name: "", showPreview: true, backgroundColor: "default", textAlignment: "left" }, children: [] }, indent);
       para = null;

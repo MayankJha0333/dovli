@@ -1,4 +1,4 @@
-// Which AI is answering, at the foot of the assistant (beside a note and beside a whiteboard).
+// Which AI is answering, in the header of the assistant (beside a note and beside a whiteboard).
 // On the web it is a plain label. In the desktop app it is a menu: switch between the AI set up in
 // Dovli and the Claude Code or Codex on this computer, and pick the model, without leaving the chat.
 
@@ -15,7 +15,7 @@ const EFFORTS: { id: LocalAIEffort; label: string }[] = [
   { id: "high", label: "Deep thinking" },
 ];
 
-/** Short enough for a footer: "Claude Code · Sonnet", "Codex", "Dovli AI". */
+/** Short enough for the header: "Claude Code · Sonnet", "Codex", "Dovli AI". */
 function shortLabel(u: ReturnType<typeof useAIUsage>): string {
   if (!u.local) return u.loaded && u.available ? aiLabel(u) : "";
   const info = LOCAL_AI[u.local.app];
@@ -41,7 +41,7 @@ export function ModelChip() {
   }, [open]);
 
   const label = shortLabel(usage);
-  if (!desktop?.localAI) return <span className="ml-auto flex-none">{label}</span>;
+  if (!desktop?.localAI) return label ? <span className="truncate before:mr-1 before:content-['·']">{label}</span> : null;
 
   const local = usage.local;
   const use = (app: LocalAIId, model: string | null, effort?: LocalAIEffort) => {
@@ -55,14 +55,14 @@ export function ModelChip() {
         <button
           type="button"
           aria-label={`Answering with ${label || "no AI yet"}. Change`}
-          className="-mr-1 ml-auto flex h-6 flex-none items-center gap-1 rounded-full px-2 text-xs font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent data-[state=open]:bg-hover data-[state=open]:text-ink"
+          className="flex h-5 min-w-0 items-center gap-1 rounded-full px-1.5 text-xs font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent data-[state=open]:bg-hover data-[state=open]:text-ink"
         >
-          <span className={`size-1.5 rounded-full ${local ? "bg-ok" : "bg-accent"}`} aria-hidden="true" />
-          <span className="max-w-[170px] truncate">{label || "Choose an AI"}</span>
-          <Icon name="chevronDown" size={11} />
+          <span className={`size-1.5 flex-none rounded-full ${local ? "bg-ok" : "bg-accent"}`} aria-hidden="true" />
+          <span className="truncate">{label || "Choose an AI"}</span>
+          <Icon name="chevronDown" size={11} className="flex-none" />
         </button>
       </MenuTrigger>
-      <MenuContent align="end" side="top" className="w-64">
+      <MenuContent align="start" side="bottom" className="w-64">
         <MenuLabel>Answer with</MenuLabel>
         <MenuCheckboxItem checked={!local} onCheckedChange={() => local && (setLocalAI(null), toast("Using the AI set up in Dovli"))}>
           The AI set up in Dovli

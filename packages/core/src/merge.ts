@@ -192,6 +192,11 @@ function mergeSortableTable(b: unknown, l: unknown, r: unknown, newer: Newer): u
     if (v !== undefined) out[k] = v;
   }
   out.columns = mergeBlocks(columns(bd), columns(ld), columns(rd), newer).map((c) => ({ id: c.id, ...c.props }));
+  // A choice column's choices have ids too, so ones added on both sides both stay.
+  for (const col of out.columns) {
+    const choices = (d: any) => (d.columns.find((c: any) => c?.id === col.id)?.options ?? []).filter(isPlain).map(({ id, ...rest }: any) => ({ id, props: rest }));
+    if (Array.isArray(col.options)) col.options = mergeBlocks(choices(bd), choices(ld), choices(rd), newer).map((o) => ({ id: o.id, ...o.props }));
+  }
   out.rows = mergeBlocks(rows(bd), rows(ld), rows(rd), newer).map((row) => ({ id: row.id, cells: row.props ?? {} }));
   out.sort ??= null;
   return JSON.stringify(out);

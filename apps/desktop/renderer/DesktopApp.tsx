@@ -3,7 +3,7 @@ import { DovliMark, Spinner } from "@dovli/ui";
 import { initAuth, useAuth } from "@/lib/auth";
 import { setAccountStorage } from "@/lib/db";
 import { desktop } from "@/lib/desktop";
-import { useDesktopCommands } from "./commands";
+import { useCloseWindowCommand, useDesktopCommands } from "./commands";
 import { SignInScreen } from "./SignInScreen";
 import { TitleBar } from "./TitleBar";
 
@@ -71,6 +71,7 @@ export function DesktopApp() {
   }, [status]);
 
   const workspace = status === "local-only" || status === "signed-in";
+  useCloseWindowCommand(!workspace);
   let body = <Splash />;
   if (status === "signed-out") body = <SignInScreen />;
   else if (workspace) {

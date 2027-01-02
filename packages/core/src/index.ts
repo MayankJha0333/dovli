@@ -1,4 +1,6 @@
 export * from "./types";
+export * from "./table";
+export * from "./colors";
 export * from "./pages";
 export * from "./references";
 export * from "./tags";

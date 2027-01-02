@@ -18,19 +18,22 @@ import {
   type SaveStatus,
 } from "@dovli/core";
 import { DEFAULT_PAGE_STYLE } from "@dovli/theme";
-import { db, getMeta, loadAllPages, perAccountStorage, setMeta, writePages } from "./db";
+import { db, getMeta, loadAllPages, perAccountStorage, setMeta, storageAccount, writePages } from "./db";
+import { activeRoute, addTab, closeTab, dropTabs, moveTab, navigateTab, oneTab, restoreTabs, selectTab, showEntry, stepTab, type Tabs } from "./tabs";
 
 export interface State {
   ready: boolean;
   pages: Record<string, Page>;
+  /** What the active tab shows. Written together with `tabs`, never on its own. */
   route: Route;
+  tabs: Tabs;
   saveStatus: SaveStatus;
 }
 
 /** Where pages lived before IndexedDB (and before the app was renamed from Quire). */
 const LEGACY_KEYS = ["dovli.workspace.v1", "quire.workspace.v1"];
 
-let state: State = { ready: false, pages: {}, route: { name: "home" }, saveStatus: "saved" };
+let state: State = { ready: false, pages: {}, route: { name: "home" }, tabs: oneTab("first", { name: "home" }), saveStatus: "saved" };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 function setState(patch: Partial<State>) {
@@ -123,6 +126,65 @@ function hashFor(route: Route) {
   }
 }
 
+/** Write the address, noting in the history entry which tab it belongs to (for Back and Forward). */
+function writeAddress(route: Route, tab: string, from: string, how: "push" | "replace") {
+  try {
+    const hash = hashFor(route);
+    let was: string | undefined = history.state?.dovliTab;
+    // An entry from before there was anything to note belongs to the tab being left.
+    if (!was && tab !== from) {
+      history.replaceState({ dovliTab: from }, "", location.href);
+      was = from;
+    }
+    const changed = location.hash !== hash || (!!was && was !== tab);
+    if (changed) (how === "push" ? history.pushState : history.replaceState).call(history, { dovliTab: tab }, "", hash);
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tabs                                                                */
+/* ------------------------------------------------------------------ */
+
+const newTabId = () => nanoid(6);
+const tabsKey = () => (storageAccount() ? `dovli.tabs.v1.${storageAccount()}` : "dovli.tabs.v1");
+
+function loadTabs(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(tabsKey()) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Kept while there are two or more; a window that never had a second tab leaves the key alone. */
+function saveTabs(next: Tabs, before: Tabs) {
+  try {
+    if (next.list.length > 1) localStorage.setItem(tabsKey(), JSON.stringify(next));
+    else if (before.list.length > 1) localStorage.removeItem(tabsKey());
+  } catch {
+    /* private window: the tabs last until the page closes */
+  }
+}
+
+/** The one way the tabs, and with them the screen on show, change. */
+function show(tabs: Tabs, history?: "push" | "replace") {
+  const before = state.tabs;
+  const route = activeRoute(tabs);
+  const moved = route !== state.route;
+  setState({ tabs, route });
+  saveTabs(tabs, before);
+  if (history) writeAddress(route, tabs.active, before.active, history);
+  if (moved && route.name === "page") store.markOpened(route.id);
+}
+
+/** Tabs on pages that are no longer there: see dropTabs. */
+function leaveGonePages(fallback: Route) {
+  const tabs = dropTabs(state.tabs, (r) => r.name === "page" && (!state.pages[r.id] || !!state.pages[r.id].deletedAt), fallback);
+  if (tabs !== state.tabs) show(tabs, "replace");
+}
+
 /* ------------------------------------------------------------------ */
 /* Starting up                                                         */
 /* ------------------------------------------------------------------ */
@@ -172,7 +234,16 @@ export function initStore(): Promise<void> {
         pages = (await loadLegacy()) ?? seedPages();
         setState({ saveStatus: "error" });
       }
-      state = { ...state, pages, route: routeFromHash(pages), ready: true };
+      const tabs = restoreTabs(loadTabs(), {
+        exists: (id) => !!pages[id] && !pages[id].deletedAt,
+        address: location.hash ? routeFromHash(pages) : null,
+        tab: history.state?.dovliTab,
+        newId: newTabId,
+      });
+      const route = activeRoute(tabs);
+      state = { ...state, pages, tabs, route, ready: true };
+      // A restored tab may not be what the address says yet.
+      if (tabs.list.length > 1) writeAddress(route, tabs.active, tabs.active, "replace");
       emit();
       const expired = expiredTrash(pages);
       if (expired.length) store.deleteForever(expired);
@@ -198,17 +269,42 @@ export const store = {
   },
 
   navigate(route: Route, { replace = false }: { replace?: boolean } = {}) {
-    setState({ route });
-    try {
-      const hash = hashFor(route);
-      if (location.hash !== hash) (replace ? history.replaceState : history.pushState).call(history, null, "", hash);
-    } catch {
-      /* ignore */
-    }
-    if (route.name === "page") store.markOpened(route.id);
+    show(navigateTab(state.tabs, route), replace ? "replace" : "push");
+  },
+
+  /** Open a screen in a new tab, in front unless asked to keep it behind. */
+  openTab(route: Route, { background = false }: { background?: boolean } = {}) {
+    show(addTab(state.tabs, newTabId(), route, { background }), background ? undefined : "push");
+  },
+
+  /** Close a tab, the active one by default. False when it is the only tab. */
+  closeTab(id = state.tabs.active): boolean {
+    const next = closeTab(state.tabs, id);
+    if (next === state.tabs) return false;
+    show(next, "replace");
+    return true;
+  },
+
+  selectTab(id: string) {
+    if (id !== state.tabs.active) show(selectTab(state.tabs, id), "push");
+  },
+
+  stepTab(by: 1 | -1) {
+    if (state.tabs.list.length > 1) show(stepTab(state.tabs, by), "push");
+  },
+
+  moveTab(from: number, to: number) {
+    show(moveTab(state.tabs, from, to));
+  },
+
+  /** Back, Forward, or a link to #p-… was followed. */
+  showFromAddress() {
+    show(showEntry(state.tabs, routeFromHash(state.pages), history.state?.dovliTab), "replace");
   },
 
   createPage(input: {
+    /** Given when other things made at the same time already point to it. */
+    id?: string;
     parentId?: string | null;
     kind?: PageKind;
     title?: string;
@@ -220,7 +316,7 @@ export const store = {
     const parentId = input.parentId ?? null;
     const now = Date.now();
     const kind = input.kind ?? "doc";
-    const id = nanoid(10);
+    const id = input.id ?? nanoid(10);
     const page: Page = {
       id,
       parentId,
@@ -303,11 +399,8 @@ export const store = {
     const pages = { ...state.pages };
     for (const x of ids) pages[x] = { ...pages[x], deletedAt: now, favorite: pages[x].favorite, updatedAt: now };
     commit(pages, ids);
-    const r = state.route;
-    if (r.name === "page" && ids.includes(r.id)) {
-      const parent = target.parentId && pages[target.parentId] && !pages[target.parentId].deletedAt ? target.parentId : null;
-      store.navigate(parent ? { name: "page", id: parent } : { name: "home" }, { replace: true });
-    }
+    const parent = target.parentId && pages[target.parentId] && !pages[target.parentId].deletedAt ? target.parentId : null;
+    leaveGonePages(parent ? { name: "page", id: parent } : { name: "home" });
     return ids;
   },
 
@@ -340,6 +433,7 @@ export const store = {
     if (!doomed.size) return;
     const pages = Object.fromEntries(Object.entries(state.pages).filter(([k]) => !doomed.has(k)));
     commit(pages, [], { purged: [...doomed] });
+    leaveGonePages({ name: "home" });
   },
 
   emptyTrash() {
@@ -360,6 +454,7 @@ export const store = {
     for (const [id, p] of Object.entries(state.pages)) if (!next[id] && !p.deletedAt) pages[id] = { ...p, deletedAt: now, updatedAt: now };
     for (const p of Object.values(pages)) p.updatedAt = Math.max(p.updatedAt, now);
     commit(pages, Object.keys(pages));
+    leaveGonePages({ name: "home" });
     store.navigate({ name: "home" }, { replace: true });
   },
 
@@ -374,8 +469,7 @@ export const store = {
     for (const p of list) pages[p.id] = p;
     for (const id of removed) delete pages[id];
     commit(pages, [...list.map((p) => p.id), ...removed], { local: false });
-    const r = state.route;
-    if (r.name === "page" && (!pages[r.id] || pages[r.id].deletedAt)) store.navigate({ name: "home" }, { replace: true });
+    leaveGonePages({ name: "home" });
   },
 
   /** Wait until every change is written to this device. */

@@ -51,6 +51,25 @@ export function backlinksOf(pages: Record<string, Page>, id: string): Page[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** The ids of the run of sub-page cards, next to each other, that block `id` is part of. */
+export function cardGroup(blocks: any[] | undefined, id: string): string[] {
+  const list = blocks ?? [];
+  const at = list.findIndex((b) => b.id === id);
+  if (at < 0) {
+    for (const b of list) {
+      const found = cardGroup(b.children, id);
+      if (found.length) return found;
+    }
+    return [];
+  }
+  if (list[at].type !== "subpage") return [];
+  let from = at;
+  let to = at;
+  while (list[from - 1]?.type === "subpage") from--;
+  while (list[to + 1]?.type === "subpage") to++;
+  return list.slice(from, to + 1).map((b) => b.id);
+}
+
 /** Ids of sub-page cards placed inside a page (used to list children that have no card). */
 export function subpageCardIds(blocks: any[] | undefined, out = new Set<string>()): Set<string> {
   for (const b of blocks ?? []) {

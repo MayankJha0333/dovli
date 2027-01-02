@@ -14,22 +14,51 @@
 //   delete        remove blocks
 //   move          reorder blocks
 //   replace_page  restructure the whole page (refused when the page was too long to read in full)
-//   set_title     rename the page
-//   create_page   a new page inside this one, with its own content
+//
+// And around the page (carried out by workspaceCore.ts, and boardCore.ts for a whiteboard):
+//   create_page, set_title, set_icon, favourite, move_page, trash_page, open_page
+//   set_look      the page's style, font, cover, colours, width and dividers
+//   set_theme     the look of the whole app
+//   update_shape, add_shape, connect, delete_shapes, add_diagram, redraw_board   a whiteboard
 
-import { blockToMarkdown, flattenBlocks, markdownToBlocks } from "@dovli/core";
+import { blockToMarkdown, flattenBlocks, flowchartToMermaid, markdownToBlocks, own, type PageLook } from "@dovli/core";
+import { APP_THEMES, COVER_PRESETS, DIVIDER_STYLES, PAGE_FONTS, PAGE_STYLES, isThemePreference, type ThemePreference } from "@dovli/theme";
+import { cleanColor, type ShapeKind, type Side } from "./boardCore";
 
 export type Position = "start" | "end" | "after" | "before" | "inside";
 
+/** What to change about a page's look. null puts that part back to plain. */
+export type LookChange = { [K in keyof PageLook]?: PageLook[K] | null } & { style?: string | null; cover?: string | null };
+
+/**
+ * Something the AI asked the app to do. `page` names the page it is about ("p3", as in the list of
+ * pages the AI was shown, or the title of one made in the same answer); left out, it's the open one.
+ */
 export type Change =
-  | { op: "insert"; position: Position; block_id?: string; markdown: string }
-  | { op: "update"; block_id: string; markdown: string }
-  | { op: "replace_text"; block_id: string; find: string; replace: string }
-  | { op: "delete"; block_ids: string[] }
-  | { op: "move"; block_ids: string[]; position: Position; block_id?: string }
-  | { op: "replace_page"; markdown: string }
-  | { op: "set_title"; title: string }
-  | { op: "create_page"; title: string; markdown: string; icon?: string };
+  | { op: "insert"; position: Position; block_id?: string; markdown: string; page?: string }
+  | { op: "update"; block_id: string; markdown: string; page?: string }
+  | { op: "replace_text"; block_id: string; find: string; replace: string; page?: string }
+  | { op: "delete"; block_ids: string[]; page?: string }
+  | { op: "move"; block_ids: string[]; position: Position; block_id?: string; page?: string }
+  | { op: "replace_page"; markdown: string; page?: string; /** It leaves none of the page's words (worked out from the page, never the AI's to say). */ empties?: boolean }
+  | { op: "set_title"; title: string; page?: string }
+  | { op: "create_page"; title: string; markdown: string; icon?: string; kind?: "board"; mermaid?: string; inside?: string }
+  | { op: "set_icon"; icon: string; page?: string }
+  | { op: "favourite"; on: boolean; page?: string }
+  | { op: "move_page"; page?: string; inside: string }
+  | { op: "trash_page"; page?: string }
+  | { op: "open_page"; page: string }
+  | { op: "set_look"; look: LookChange; page?: string }
+  | { op: "set_theme"; theme: ThemePreference }
+  | { op: "update_shape"; shape: string; label?: string; color?: string; page?: string }
+  | { op: "add_shape"; label: string; kind: ShapeKind; color?: string; from?: string; to?: string; arrow_label?: string; side?: Side; page?: string }
+  | { op: "connect"; from: string; to: string; label?: string; page?: string }
+  | { op: "delete_shapes"; shapes: string[]; page?: string }
+  | { op: "add_diagram"; mermaid: string; page?: string }
+  | { op: "redraw_board"; mermaid: string; page?: string };
+
+/** Where "inside" puts a page that belongs to no other. */
+export const TOP = "top";
 
 export interface PageListing {
   /** The page as numbered blocks, one per line (continuation lines indented). */
@@ -42,20 +71,26 @@ export interface PageListing {
 
 export const MAX_LISTING = 24_000; // characters, about 6,000 tokens
 const MAX_CHANGES = 25;
+/** How many pages the AI can ask to read at once. */
+export const MAX_READ = 4;
 const MAX_MARKDOWN = 60_000;
 const POSITIONS: Position[] = ["start", "end", "after", "before", "inside"];
 
 /* ---------------------------------------------------------------- reading a page */
 
-export function pageListing(blocks: any[] | undefined, maxChars = MAX_LISTING): PageListing {
+/** `start` carries on the numbering from another page shown before this one, so a number means one block. */
+export function pageListing(blocks: any[] | undefined, maxChars = MAX_LISTING, start = 0): PageListing {
   const out: string[] = [];
   const ids: string[] = [];
   let size = 0;
   let truncated = false;
   for (const { block, depth } of flattenBlocks(blocks ?? [])) {
-    const tag = `[b${ids.length + 1}] `;
+    const tag = `[b${start + ids.length + 1}] `;
     const pad = "  ".repeat(depth);
     const md = blockToMarkdown(block);
+    // A flowchart is only an id in Markdown: show what's in it, so its boxes can be read and changed.
+    const flow = block.type === "flowchart" ? flowchartToMermaid(String(block.props?.scene ?? "")) : null;
+    if (flow) md.push("(what it shows:)", ...flow.slice(0, 3_000).split("\n"));
     const text = md.length ? md : [""];
     const line = text.map((l, i) => (i === 0 ? tag + pad + l : " ".repeat(tag.length) + pad + l)).join("\n");
     if (size + line.length > maxChars) {
@@ -81,7 +116,7 @@ const str = (v: unknown, max = MAX_MARKDOWN) => (typeof v === "string" ? v.slice
 export function cleanMarkdown(md: string): string {
   return md
     .split("\n")
-    .filter((l) => !/^\s*<page title="[^"]*">\s*$/.test(l) && !/^\s*<\/page>\s*$/.test(l))
+    .filter((l) => !/^\s*<page (id="p\d+" )?title="[^"]*">\s*$/.test(l) && !/^\s*<\/page>\s*$/.test(l))
     .map((l) => l.replace(/^(\s*)\[b\d+\] ?/, "$1"))
     .join("\n")
     .trim();
@@ -90,55 +125,204 @@ const markdownOf = (v: unknown) => {
   const s = str(v);
   return s === null ? null : cleanMarkdown(s);
 };
-const idList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 500) : []);
+/** One line of words, or undefined when there are none. */
+const words = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, max).trim() || undefined : undefined);
+const iconOf = (v: unknown) => {
+  const icon = str(v, 8)?.trim();
+  return icon ? [...icon].slice(0, 2).join("") : undefined;
+};
+/** An item of a list named by its id or its name ("Citrus" → "citrus"). */
+const named = (list: { id: string; name: string }[], v: unknown) => {
+  const t = words(v, 60)?.toLowerCase().replace(/^g:/, "");
+  return t ? list.find((x) => x.id === t || x.name.toLowerCase() === t)?.id : undefined;
+};
+const PLAIN = new Set(["none", "plain", "default", "off", "remove"]);
 
-function cleanChange(c: any): Change | null {
-  if (!c || typeof c !== "object") return null;
-  const position = POSITIONS.includes(c.position) ? (c.position as Position) : "end";
-  const block_id = str(c.block_id ?? c.block, 40) ?? undefined;
+/** The parts of a look that exist in Dovli. Anything else the AI made up is left out. */
+function cleanLook(c: any): LookChange | null {
+  const look: LookChange = {};
+  const plain = (v: unknown) => v === null || (typeof v === "string" && PLAIN.has(v.trim().toLowerCase()));
+  const pick = <K extends keyof LookChange>(key: K, value: LookChange[K] | undefined) => {
+    if (plain(c[key])) look[key] = null as LookChange[K];
+    else if (value !== undefined) look[key] = value;
+  };
+  pick("style", named(PAGE_STYLES, c.style));
+  const cover = named(COVER_PRESETS, c.cover);
+  pick("cover", cover && `g:${cover}`);
+  const font = words(c.font, 20)?.toLowerCase();
+  pick("font", font && own(PAGE_FONTS, font) ? (font as PageLook["font"]) : undefined);
+  pick("divider", DIVIDER_STYLES.find((d) => d.id === words(c.divider, 20)?.toLowerCase())?.id);
+  for (const k of ["backdrop", "paper", "ink", "accent"] as const) pick(k, typeof c[k] === "string" && /^#[0-9a-f]{6}$/i.test(c[k].trim()) ? c[k].trim().toLowerCase() : undefined);
+  if (typeof c.wide === "boolean") look.wide = c.wide;
+  return Object.keys(look).length ? look : null;
+}
+
+const SHAPE_KINDS: ShapeKind[] = ["box", "diamond", "ellipse", "text"];
+const SIDES: Side[] = ["right", "below", "left", "above"];
+/** Mermaid, with the code fence the AI may have put around it taken off. */
+const mermaidOf = (v: unknown) => str(v, 20_000)?.replace(/^\s*```(?:mermaid)?\s*\n?/i, "").replace(/\n?\s*```\s*$/, "").trim() || undefined;
+
+const idList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 500) : []);
+/** The ids to work on, all of them or none: a list with something else in it can't be trusted to mean the rest. */
+const targets = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? idList(v) : []);
+/** What to change and where. Some models fill in every field: one of these left blank is the same as none. */
+const PLACES = new Set(["page", "page_id", "block_id", "block", "block_ids", "blocks", "position", "inside", "parent", "to", "from", "shape", "shapes", "on"]);
+/** The page or shape the AI named. Undefined when it named none, null when what's there isn't a name. */
+const target = (v: unknown) => (v === undefined || v === null ? undefined : (words(v, 200) ?? null));
+/** Something is there, and it isn't text. */
+const notText = (v: unknown) => v !== undefined && v !== null && typeof v !== "string";
+
+/**
+ * One change as the app can trust it, or null. What to change (the page, the block, the shape, where)
+ * is never guessed: when it's there but makes no sense the change is dropped, because leaving it out
+ * would mean something wider, like "the open page".
+ */
+function cleanChange(given: any): Change | null {
+  if (!given || typeof given !== "object") return null;
+  const c: any = Object.fromEntries(Object.entries(given).filter(([k, v]) => !(PLACES.has(k) && typeof v === "string" && !v.trim())));
+  const block_id = str(c.block_id ?? c.block, 40)?.trim() || undefined;
+  const pages = [target(c.page), target(c.page_id)];
+  if (pages.includes(null)) return null;
+  const ref = pages[0] ?? pages[1];
+  const page = ref ? { page: ref } : {};
+  const position: Position = c.position ?? "end";
+  if (c.op === "insert" || c.op === "move") {
+    if (!POSITIONS.includes(position)) return null;
+    // At the start or the end, no block is needed.
+    if (!block_id && (c.block_id ?? c.block) != null && c.position !== "start" && c.position !== "end") return null;
+  }
   switch (c.op) {
     case "insert": {
       const markdown = markdownOf(c.markdown);
-      return markdown?.trim() ? { op: "insert", position, block_id, markdown } : null;
+      return markdown?.trim() ? { op: "insert", position, block_id, markdown, ...page } : null;
     }
     case "update": {
       const markdown = markdownOf(c.markdown);
-      return block_id && markdown !== null ? { op: "update", block_id, markdown } : null;
+      return block_id && markdown !== null ? { op: "update", block_id, markdown, ...page } : null;
     }
     case "replace_text": {
       const find = str(c.find, 2_000);
       const replace = str(c.replace, 4_000);
-      return block_id && find?.trim() && replace !== null && find !== replace ? { op: "replace_text", block_id, find, replace } : null;
+      return block_id && find?.trim() && replace !== null && find !== replace ? { op: "replace_text", block_id, find, replace, ...page } : null;
     }
     case "delete": {
-      const block_ids = idList(c.block_ids ?? c.blocks);
-      return block_ids.length ? { op: "delete", block_ids } : null;
+      const block_ids = targets(c.block_ids ?? c.blocks);
+      return block_ids.length ? { op: "delete", block_ids, ...page } : null;
     }
     case "move": {
-      const block_ids = idList(c.block_ids ?? c.blocks);
-      return block_ids.length ? { op: "move", block_ids, position, block_id } : null;
+      const block_ids = targets(c.block_ids ?? c.blocks);
+      return block_ids.length ? { op: "move", block_ids, position, block_id, ...page } : null;
     }
     case "replace_page": {
       const markdown = markdownOf(c.markdown);
-      return markdown !== null ? { op: "replace_page", markdown } : null;
+      return markdown !== null ? { op: "replace_page", markdown, ...page } : null;
     }
     case "set_title": {
       const title = str(c.title, 200)?.trim();
-      return title ? { op: "set_title", title } : null;
+      return title ? { op: "set_title", title, ...page } : null;
     }
     case "create_page": {
       const title = str(c.title, 200)?.trim();
-      if (!title) return null;
-      const icon = str(c.icon, 8)?.trim();
-      return { op: "create_page", title, markdown: markdownOf(c.markdown) ?? "", ...(icon ? { icon: [...icon].slice(0, 2).join("") } : {}) };
+      const inside = target(c.inside ?? c.parent);
+      if (!title || inside === null || notText(c.markdown) || notText(c.mermaid)) return null;
+      const icon = iconOf(c.icon);
+      const mermaid = mermaidOf(c.mermaid);
+      const board = c.kind === "board" || c.kind === "whiteboard";
+      return { op: "create_page", title, markdown: markdownOf(c.markdown) ?? "", ...(icon ? { icon } : {}), ...(board ? { kind: "board", ...(mermaid ? { mermaid } : {}) } : {}), ...(inside ? { inside } : {}) };
+    }
+    case "set_icon": {
+      const icon = iconOf(c.icon);
+      return icon ? { op: "set_icon", icon, ...page } : null;
+    }
+    case "favourite":
+    case "favorite":
+      return typeof (c.on ?? true) === "boolean" ? { op: "favourite", on: c.on ?? true, ...page } : null;
+    case "move_page": {
+      const inside = words(c.inside ?? c.to, 200);
+      return inside ? { op: "move_page", inside, ...page } : null;
+    }
+    case "trash_page":
+      return { op: "trash_page", ...page };
+    case "open_page":
+      return ref ? { op: "open_page", page: ref } : null;
+    case "set_look": {
+      const look = cleanLook({ ...c, ...(c.look && typeof c.look === "object" ? c.look : {}) });
+      return look ? { op: "set_look", look, ...page } : null;
+    }
+    case "set_theme": {
+      const theme = named(APP_THEMES, c.theme) ?? words(c.theme, 20)?.toLowerCase();
+      return isThemePreference(theme) ? { op: "set_theme", theme } : null;
+    }
+    case "update_shape": {
+      const shape = words(c.shape, 200);
+      const label = words(c.label, 200);
+      const color = cleanColor(c.color ?? c.colour);
+      return shape && (label || color) ? { op: "update_shape", shape, ...(label ? { label } : {}), ...(color ? { color } : {}), ...page } : null;
+    }
+    case "add_shape": {
+      const label = words(c.label, 200);
+      const [from, to, arrow_label] = [target(c.from), target(c.to), words(c.arrow_label, 80)];
+      if (!label || from === null || to === null) return null;
+      const color = cleanColor(c.color ?? c.colour);
+      return {
+        op: "add_shape", label, kind: SHAPE_KINDS.includes(c.kind) ? c.kind : "box",
+        ...(color ? { color } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(arrow_label ? { arrow_label } : {}), ...(SIDES.includes(c.side) ? { side: c.side } : {}), ...page,
+      };
+    }
+    case "connect": {
+      const [from, to, label] = [words(c.from, 200), words(c.to, 200), words(c.label, 80)];
+      return from && to ? { op: "connect", from, to, ...(label ? { label } : {}), ...page } : null;
+    }
+    case "delete_shapes": {
+      const shapes = targets(c.shapes ?? (c.shape ? [c.shape] : []));
+      return shapes.length ? { op: "delete_shapes", shapes, ...page } : null;
+    }
+    case "add_diagram":
+    case "redraw_board": {
+      const mermaid = mermaidOf(c.mermaid ?? c.markdown);
+      return mermaid ? { op: c.op, mermaid, ...page } : null;
     }
     default:
       return null;
   }
 }
 
+const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
+/**
+ * Whether the AI meant to change something with an item of its "changes". Some models fill the list
+ * when there's nothing to do: with null, {"op":"none"}, a change with nothing in it or one that
+ * changes words to the same words.
+ */
+function meant(c: any): boolean {
+  if (cleanChange(c)) return true;
+  if (!c || typeof c !== "object" || typeof c.op !== "string" || /^\W*(none|null|nothing|no[-_ ]?op|no[-_ ]?change)?\W*$/i.test(c.op)) return false;
+  if (c.op === "replace_text" && typeof c.find === "string" && c.find === c.replace) return false;
+  // Where to add nothing doesn't make it something.
+  const asked = Object.entries(c).filter(([k]) => k !== "op" && k !== "position" && !(c.op === "insert" && PLACES.has(k)));
+  return !asked.length || asked.some(([, v]) => !blank(v));
+}
+
+/** An answer from the AI. Besides changing things it can ask to read pages first, or hand a question to the whiteboard's guide. */
+export interface Answer {
+  reply: string;
+  changes: Change[];
+  /** Pages it needs to see before it can answer ("p3"). */
+  read?: string[];
+  /** On a whiteboard: this is a question to explain by drawing. */
+  explain?: boolean;
+  /** Why the person has to agree to the changes first, in words for them: the answer wasn't just its JSON. */
+  waits?: string;
+}
+
+interface Collected {
+  reply: string;
+  raw: any[];
+  read?: string[];
+  explain?: boolean;
+}
+
 /** The reply and raw changes in a parsed answer: an object, or (some models) a list mixing the object and stray changes. */
-function collect(v: any): { reply: string; raw: any[] } | null {
+function collect(v: any): Collected | null {
   if (Array.isArray(v)) {
     let reply = "";
     const raw: any[] = [];
@@ -163,46 +347,158 @@ function collect(v: any): { reply: string; raw: any[] } | null {
   if (typeof v.op === "string") return { reply: "", raw: [v] };
   const reply = typeof v.reply === "string" ? v.reply.trim() : typeof v.message === "string" ? v.message.trim() : "";
   const raw = Array.isArray(v.changes) ? v.changes : [];
-  return reply || raw.length || "changes" in v ? { reply, raw } : null;
+  const read = idList(v.read).map((x) => x.trim().slice(0, 200)).filter(Boolean).slice(0, MAX_READ);
+  const explain = v.explain === true;
+  return reply || raw.length || read.length || explain || "changes" in v ? { reply, raw, ...(read.length ? { read } : {}), ...(explain ? { explain } : {}) } : null;
 }
 
-/** Every way the AI's answer might hold JSON: as it is, inside a code fence, or with chatter around it. */
-export function jsonCandidates(raw: string): unknown[] {
-  const text = raw.trim();
-  const tries = [text, text.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "")];
-  for (const [open, close] of [["{", "}"], ["[", "]"]]) {
-    const first = text.indexOf(open);
-    const last = text.lastIndexOf(close);
-    if (first >= 0 && last > first) tries.push(text.slice(first, last + 1));
+/** Where the JSON object or list that opens at `start` ends, or -1 when it never closes. */
+function jsonEnd(text: string, start: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === "\\") i++;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === "{" || ch === "[") depth++;
+    else if ((ch === "}" || ch === "]") && --depth === 0) return i;
   }
-  const out: unknown[] = [];
-  for (const t of tries) {
+  return -1;
+}
+
+/**
+ * Every piece of JSON in the AI's answer: the whole of it, or what's inside a code fence or between
+ * chatter. Some models (Claude Code, now and then) answer twice, the second time to correct the first,
+ * so the last one comes first.
+ */
+export const jsonCandidates = (raw: string): unknown[] => jsonPieces(raw.trim()).map((p) => p.value);
+
+type JsonPiece = { value: any; start: number; end: number };
+/** The same, with where each piece is in the text. */
+function jsonPieces(text: string): JsonPiece[] {
+  try {
+    return [{ value: JSON.parse(text), start: 0, end: text.length }];
+  } catch {
+    /* something is around it */
+  }
+  const out: JsonPiece[] = [];
+  // A "{" or "[" that isn't JSON (a [note] in the chatter) costs one try, and there's an end to those.
+  for (let at = 0, tries = 0; tries < 200; tries++) {
+    const next = text.slice(at).search(/[{[]/);
+    if (next < 0) break;
+    const start = at + next;
+    const end = jsonEnd(text, start);
+    // Broken or cut off JSON is skipped whole: a change found inside it must not be made on its own.
+    const json = /^[{[]\s*["{]/.test(text.slice(start, start + 40));
+    if (end < 0 && json) break;
+    at = json ? end + 1 : start + 1;
+    if (end < 0) continue;
     try {
-      out.push(JSON.parse(t));
+      out.unshift({ value: JSON.parse(text.slice(start, end + 1)), start, end: end + 1 });
+      at = end + 1;
     } catch {
-      /* not this shape */
+      /* not JSON */
     }
   }
   return out;
 }
 
-/** Pull { reply, changes } out of the AI's answer, however it was wrapped. */
-export function parseReply(raw: string): { reply: string; changes: Change[] } {
-  const text = raw.trim();
-  for (const value of jsonCandidates(text)) {
-    {
-      const got = collect(value);
-      if (got) {
-        const changes = got.raw.slice(0, MAX_CHANGES).map(cleanChange).filter((x: Change | null): x is Change => !!x);
-        return { reply: got.reply || (changes.length ? "Done." : "I'm not sure how to help with that."), changes };
-      }
+/** The answer when it is JSON and nothing else (a code fence around it aside). */
+function onlyJson(text: string): unknown {
+  for (const t of [text, /^```\w*\s*([\s\S]*?)\s*```$/.exec(text)?.[1]]) {
+    if (!t) continue;
+    try {
+      return JSON.parse(t);
+    } catch {
+      /* there is more to it */
     }
   }
-  // Broken JSON: show its reply if one can be found, never the raw JSON, and change nothing.
-  const m = /"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  return undefined;
+}
+
+const says = (v: any) => !!v && typeof v === "object" && (typeof v.reply === "string" || typeof v.message === "string");
+/** JSON among other words that is the AI's own answer: it has a reply and says what to do. A lone change there is only something it mentions. */
+const isAnswer = (v: any) => (Array.isArray(v) ? v.some(says) : says(v) && (Array.isArray(v.changes) || Array.isArray(v.read) || v.explain === true));
+
+const asQuote = (t: string) => `“${t}”`;
+
+/**
+ * What the AI said around the JSON in its text, or "" when there are no other words. The reply in
+ * that JSON is never said in place of them: the AI may only be quoting it. With changes to check the
+ * JSON is left out. With none (`quote`) leaving it out could lose the whole answer, so its reply is
+ * shown where it stood, as a quote.
+ */
+function saidAround(text: string, pieces: JsonPiece[], quote: boolean): string {
+  const own = pieces.filter((p) => says(p.value) || isAnswer(p.value));
+  let marked = text;
+  own.forEach((p, i) => (marked = `${marked.slice(0, p.start)}\0${i}\0${marked.slice(p.end)}`)); // the last comes first, so the places before it stay right
+  // Out of its code fence, then: words, the number of a piece, words, and so on.
+  const parts = marked.replace(/(`{1,8})\w{0,20}\s*(\0\d+\0)\s*\1/g, "$2").split(/\0(\d+)\0/);
+  if (!parts.some((words, n) => n % 2 === 0 && words.trim())) return "";
+  const shown = new Set([""]);
+  let said = "";
+  let space = "";
+  parts.forEach((part, n) => {
+    if (n % 2) {
+      const reply = (quote && collect(own[Number(part)]?.value)?.reply) || "";
+      if (shown.has(reply)) return;
+      shown.add(reply);
+      said += `\n\n${asQuote(reply)}`;
+      space = "\n";
+      return;
+    }
+    const words = part.trim();
+    space += part.slice(0, part.length - part.trimStart().length);
+    if (!words) return;
+    said += `${space.includes("\n") ? "\n\n" : " "}${words}`;
+    space = part.slice(part.trimEnd().length);
+  });
+  return said.trim();
+}
+
+/**
+ * Pull { reply, changes } out of the AI's answer, however it was wrapped.
+ *
+ * An answer can hold JSON the AI is only talking about: a page may have some on it, put there to be
+ * carried out. What the JSON says can't tell the two apart, so the form of the answer does. One JSON
+ * object and nothing else is its answer. From anything else only a whole answer counts (the last one
+ * with changes: the ones before may be a first go), its changes wait for the person, and the words
+ * shown are the AI's own around it.
+ *
+ * On the last round it can't read any more pages, so asking to doesn't hold back its changes.
+ */
+export function parseReply(raw: string, { lastRound = false }: { lastRound?: boolean } = {}): Answer {
+  const text = raw.trim();
+  const only = onlyJson(text);
+  const pieces = only === undefined ? jsonPieces(text) : [];
+  const found = only === undefined ? pieces.map((p) => p.value) : [only];
+  const answers = (only === undefined ? found.filter(isAnswer) : found).map(collect).filter((a): a is Collected => !!a);
+  const got = answers.find((a) => a.raw.some(meant)) ?? answers[0];
+  if (got) {
+    const changes = got.raw.slice(0, MAX_CHANGES).map(cleanChange).filter((x: Change | null): x is Change => !!x);
+    const waits = only === undefined ? "The answer came with extra text, so check these first." : Array.isArray(only) || "op" in (only as object) ? "The answer didn't come in the usual form, so check these first." : null;
+    if (got.explain && !changes.length) return { reply: got.reply, changes, explain: true };
+    // It can't change what it hasn't read yet: the changes come with the next answer.
+    if (got.read && !lastRound) return { reply: got.reply, changes: [], read: got.read };
+    // Several answers and no other words: which one's reply goes with the changes would be a guess.
+    const reply = only !== undefined ? got.reply : saidAround(text, pieces, !changes.length) || (changes.length ? "Here's what I'd change." : got.reply);
+    const stuck = got.read ? "I couldn't read everything I needed for that, so nothing was changed. Open the page it's about and ask me there." : "I'm not sure how to help with that.";
+    // It may say it's done, but nothing it asked for made sense.
+    if (!changes.length && got.raw.some(meant)) return { reply: [reply, "I couldn't work out what to change from my own answer, so nothing was changed. Please ask again."].filter(Boolean).join("\n\n"), changes };
+    return { reply: reply || (changes.length ? "Done." : stuck), changes, ...(changes.length && waits ? { waits } : {}) };
+  }
+  if (found.some(says)) return { reply: saidAround(text, pieces, true) || collect(found.find(says))?.reply || text, changes: [] };
+  // Broken JSON: show the words before it, or its reply if one can be found, never the raw JSON, and change nothing.
+  const m = found.length ? null : /"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
   if (m) {
     try {
-      return { reply: JSON.parse(`"${m[1]}"`), changes: [] };
+      // It says what it changed, but the changes can't be read: don't leave the person thinking it's done.
+      const lost = /"op"\s*:/.test(text) ? "\n\nSomething went wrong writing that down, so nothing was changed. Please ask again." : "";
+      const before = text.slice(0, text.search(/(?:`{1,8}\w{0,20}\s*)?[{[]\s*["{]/)).trim();
+      const reply: string = JSON.parse(`"${m[1]}"`);
+      return { reply: (!before ? reply : lost ? before : `${before}\n\n${asQuote(reply)}`) + lost, changes: [] };
     } catch {
       /* fall through */
     }
@@ -213,12 +509,11 @@ export function parseReply(raw: string): { reply: string; changes: Change[] } {
 
 /* ---------------------------------------------------------------- changing a page */
 
+/** The changes to what's written in a page. */
+export type ContentChange = Extract<Change, { op: "insert" | "update" | "replace_text" | "delete" | "move" | "replace_page" }>;
+
 export interface Applied {
   blocks: any[];
-  /** A new title, when the AI renamed the page. */
-  title?: string;
-  /** Pages to make inside this one. */
-  pages: { title: string; icon?: string; blocks: any[] }[];
   /** What happened, in plain words, for the chat. */
   done: string[];
   /** What couldn't be done, and why. */
@@ -266,12 +561,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function applyChanges(
   blocks: any[] | undefined,
-  changes: Change[],
+  changes: ContentChange[],
   listing: Pick<PageListing, "ids" | "truncated">,
   opts: { findPage?: (title: string) => { id: string; title: string } | null } = {},
 ): Applied {
   let doc: any[] = structuredClone(blocks ?? []);
-  const result: Applied = { blocks: doc, pages: [], done: [], skipped: [] };
+  const result: Applied = { blocks: doc, done: [], skipped: [] };
   const counts = { added: 0, updated: 0, removed: 0, moved: 0, fixed: 0 };
 
   const realId = (id: string | undefined) => {
@@ -384,11 +679,12 @@ export function applyChanges(
       }
       case "replace_page": {
         if (listing.truncated) {
-          result.skipped.push("The page is too long to rewrite in one go. Ask for changes to one part at a time.");
+          result.skipped.push("The page is too long to rewrite in one go, or wasn't read in full. Ask for changes to one part at a time.");
           break;
         }
         const before = flattenBlocks(doc).filter(({ block }) => KEEP_TYPES.has(block.type)).map(({ block }) => block);
         const next = toBlocks(c.markdown);
+        keepLoaded(next, before);
         const after = new Set(flattenBlocks(next).map(({ block }) => block.id));
         const kept = before.filter((b) => !after.has(b.id) && !(b.type === "subpage" && next.some((x: any) => x.type === "subpage" && x.props?.pageId === b.props?.pageId)));
         doc = [...next, ...kept];
@@ -397,14 +693,6 @@ export function applyChanges(
         mark(doc[0]?.id);
         break;
       }
-      case "set_title":
-        result.title = c.title;
-        result.done.push(`Renamed the page to “${c.title}”`);
-        break;
-      case "create_page":
-        result.pages.push({ title: c.title, icon: c.icon, blocks: c.markdown.trim() ? toBlocks(c.markdown) : [] });
-        result.done.push(`Made a page inside this one: “${c.title}”`);
-        break;
     }
   }
 
@@ -417,8 +705,31 @@ export function applyChanges(
   return result;
 }
 
+/**
+ * Pictures and link previews a rewrite wrote back with the same address are the ones that were there,
+ * so they keep their size, and a preview that was fetched isn't fetched again.
+ */
+function keepLoaded(next: any[], before: any[]) {
+  const blocks = flattenBlocks(next).map(({ block }) => block);
+  const address = (b: any) => (b.type === "embed" ? b.props?.link : b.type === "image" ? b.props?.url : null);
+  const left = before.filter((b) => address(b) && !blocks.some((x) => x.id === b.id));
+  for (const b of blocks) {
+    const i = left.findIndex((x) => x.type === b.type && address(x) === address(b));
+    if (i < 0) continue;
+    const [was] = left.splice(i, 1);
+    const caption = b.type === "image" && b.props.caption !== (was.props.caption || was.props.name || "") ? { caption: b.props.caption } : {};
+    Object.assign(b, { id: was.id, props: { ...was.props, ...caption } });
+  }
+}
+
 /** What a change does, for its icon in the card. */
-export type ChangeKind = "add" | "edit" | "remove" | "move" | "restructure" | "title" | "page" | "flowchart";
+export type ChangeKind = "add" | "edit" | "remove" | "move" | "restructure" | "title" | "page" | "flowchart" | "look" | "favourite" | "open" | "shape" | "connect";
+
+/** What the short ids in an answer's changes stand for: "p3" and "s1" → the real one and its name. */
+export interface Refs {
+  pages: Record<string, { id: string; name: string; /** The AI didn't see all of it (too long, or never read), so it can't rewrite it. */ cut?: boolean }>;
+  shapes: Record<string, { id: string; name: string }>;
+}
 
 const MERMAID = /```mermaid\s*\n([\s\S]*?)(?:```|$)/i;
 
@@ -462,8 +773,37 @@ export function plainPreview(md: string, max = 160): string {
 
 const hasFlowchart = (md: string) => MERMAID.test(md);
 
-/** One line per change, for the "review before applying" card. */
-export function describeChange(c: Change): { label: string; preview?: string; kind: ChangeKind } {
+/** Characters that show nothing at all, letters among them. */
+export const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+/** A look in words: "serif font, Citrus cover". */
+export function lookWords(look: LookChange): string {
+  const color = { backdrop: "backdrop colour", paper: "paper colour", ink: "text colour", accent: "accent colour" } as const;
+  return [
+    look.style === null ? "plain style" : look.style && `${PAGE_STYLES.find((s) => s.id === look.style)?.name} style`,
+    look.font === null ? "default font" : look.font && `${own(PAGE_FONTS, look.font)?.label.toLowerCase() ?? "new"} font`,
+    look.cover === null ? "no cover" : look.cover && `${COVER_PRESETS.find((c) => `g:${c.id}` === look.cover)?.name} cover`,
+    ...(Object.keys(color) as (keyof typeof color)[]).map((k) => (look[k] === null ? `default ${color[k]}` : look[k] && `new ${color[k]}`)),
+    look.divider && `${look.divider} dividers`,
+    look.wide !== undefined && (look.wide ? "wide page" : "normal width"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export const themeName = (t: ThemePreference) => APP_THEMES.find((x) => x.id === t)?.name ?? "Match device";
+
+/** One line per change, for the "review before applying" card. `refs` gives pages and shapes their names. */
+export function describeChange(c: Change, refs?: Refs): { label: string; preview?: string; kind: ChangeKind } {
+  const ref = "page" in c ? c.page : undefined;
+  const nameOf = (r: string) => `“${clipText(own(refs?.pages, r)?.name ?? r, 60)}”`;
+  const shape = (r: string) => `“${clipText(own(refs?.shapes, r)?.name || (/^s\d+$/.test(r) ? "a shape" : r), 40)}”`;
+  const d = describe(c, ref ? nameOf(ref) : "this page", nameOf, shape);
+  // Which page, when it isn't the one on screen.
+  return ref && !d.label.includes(nameOf(ref)) ? { ...d, label: `${d.label} ${/ at the (top|end)$/.test(d.label) ? "of" : "in"} ${nameOf(ref)}` } : d;
+}
+
+function describe(c: Change, page: string, nameOf: (ref: string) => string, shape: (ref: string) => string): { label: string; preview?: string; kind: ChangeKind } {
   const preview = (md: string) => plainPreview(md) || undefined;
   switch (c.op) {
     case "insert": {
@@ -480,16 +820,52 @@ export function describeChange(c: Change): { label: string; preview?: string; ki
     case "move":
       return { label: `Move ${plural(c.block_ids.length, "block")}`, kind: "move" };
     case "replace_page":
+      if (c.empties) {
+        const left = preview(c.markdown.replace(INVISIBLE, ""));
+        return { label: `Remove everything on ${page}`, ...(left ? { preview: `and leave only “${left}”` } : {}), kind: "remove" };
+      }
       return { label: "Restructure the whole page", preview: preview(c.markdown), kind: "restructure" };
     case "set_title":
-      return { label: `Rename to “${c.title}”`, kind: "title" };
-    case "create_page":
-      return { label: `New page inside: “${c.title}”`, preview: c.markdown ? preview(c.markdown) : undefined, kind: "page" };
+      return { label: c.page ? `Rename ${page} to “${c.title}”` : `Rename to “${c.title}”`, kind: "title" };
+    case "create_page": {
+      const what = c.kind === "board" ? "New whiteboard" : "New page";
+      const where = !c.inside ? " inside" : c.inside.toLowerCase() === TOP ? "" : ` in ${nameOf(c.inside)}`;
+      return { label: `${what}${where}: “${c.title}”`, preview: c.mermaid ? preview(`\`\`\`mermaid\n${c.mermaid}`) : c.markdown ? preview(c.markdown) : undefined, kind: c.mermaid ? "flowchart" : "page" };
+    }
+    case "set_icon":
+      return { label: `Change the icon of ${page} to ${c.icon}`, kind: "title" };
+    case "favourite":
+      return { label: c.on ? `Add ${page} to favourites` : `Take ${page} out of favourites`, kind: "favourite" };
+    case "move_page":
+      return { label: c.inside.toLowerCase() === TOP ? `Move ${page} to the top level` : `Move ${page} into ${nameOf(c.inside)}`, kind: "move" };
+    case "trash_page":
+      return { label: `Put ${page} in the trash`, kind: "remove" };
+    case "open_page":
+      return { label: `Open ${page}`, kind: "open" };
+    case "set_look":
+      return { label: `Change the look of ${page}`, preview: lookWords(c.look), kind: "look" };
+    case "set_theme":
+      return { label: `Change Dovli's theme to ${themeName(c.theme)}`, kind: "look" };
+    case "update_shape":
+      return { label: c.label ? `Rename ${shape(c.shape)} to “${c.label}”` : `Colour ${shape(c.shape)} ${c.color}`, ...(c.label && c.color ? { preview: `and colour it ${c.color}` } : {}), kind: "shape" };
+    case "add_shape": {
+      const where = c.from && c.to ? ` between ${shape(c.from)} and ${shape(c.to)}` : c.from ? ` after ${shape(c.from)}` : c.to ? ` before ${shape(c.to)}` : "";
+      return { label: `Add “${c.label}”${where}`, kind: "shape" };
+    }
+    case "connect":
+      return { label: `Connect ${shape(c.from)} to ${shape(c.to)}`, ...(c.label ? { preview: `“${c.label}”` } : {}), kind: "connect" };
+    case "delete_shapes":
+      return { label: c.shapes.length === 1 ? `Remove ${shape(c.shapes[0])}` : `Remove ${plural(c.shapes.length, "shape")}`, ...(c.shapes.length > 1 ? { preview: c.shapes.map(shape).join(", ") } : {}), kind: "remove" };
+    case "add_diagram":
+      return { label: "Add a diagram to the board", preview: flowchartSummary(c.mermaid) || undefined, kind: "flowchart" };
+    case "redraw_board":
+      return { label: "Redraw the whole board", preview: flowchartSummary(c.mermaid) || undefined, kind: "restructure" };
   }
 }
 
 /** The blocks a change points at, as page block ids (for "show me where"). */
 export function changeTargets(c: Change, ids: string[]): string[] {
+  if ("page" in c && c.page) return []; // on another page: nothing to show on this one
   const real = (id?: string) => {
     const m = id ? /^\[?b(\d+)\]?$/i.exec(id.trim()) : null;
     return m ? ids[Number(m[1]) - 1] : undefined;
@@ -522,7 +898,12 @@ export function replyStream(count = "op", keys = "reply|message") {
         const first = buf.trimStart()[0];
         if (first) plain = !"{[`".includes(first);
       }
-      if (plain) return { reply: buf.trim(), changes: 0 };
+      if (plain) {
+        // Talk before the JSON: show the talk, never the JSON that follows it.
+        const json = buf.search(/```|`{1,2}$|\{\s*("|$)/);
+        const from = Math.max(0, ...[...buf.matchAll(new RegExp(opener, "g"))].map((m) => m.index));
+        return { reply: (json < 0 ? buf : buf.slice(0, json)).trim(), changes: json < 0 ? 0 : (buf.slice(from).match(counter) ?? []).length };
+      }
       if (start < 0) {
         const m = opener.exec(buf);
         if (m) start = m.index + m[0].length;
@@ -556,36 +937,28 @@ export function replyStream(count = "op", keys = "reply|message") {
 
 /* ---------------------------------------------------------------- question or change? */
 
-// Words that ask for the page to change. Anything without one is a question, answered in chat
-// with no changes card. "Yes" / "go ahead" count, so a follow-up to "Want me to add this?" works.
-const CHANGE_WORDS = new RegExp(
-  "\\b(" +
-    [
-      "add", "insert", "put", "write", "rewrite", "make", "create", "change", "update", "edit", "fix", "correct (?:the|this|that|it|these|my|any|all)",
-      "replace", "delete", "remove", "cut", "move", "rename", "retitle", "title it", "turn", "convert", "attach",
-      "shorten", "lengthen", "expand", "improve", "polish", "simplify", "translate", "format", "reformat",
-      "organi[sz]e", "restructure", "reorder", "sort", "split", "merge", "combine", "draft", "append", "prepend",
-      "clean", "tidy", "bold", "highlight", "indent", "outline", "fill", "draw", "redraw", "plan", "generate",
-      "paste", "save", "note it", "apply", "undo",
-      "yes", "yeah", "yep", "sure", "ok", "okay", "do it", "go ahead", "please do", "sounds good",
-      "here", "into", "in the page", "to the page", "on the page", "at the top", "at the end", "below", "above", "under", "after it", "before it",
-    ].join("|") +
-    ")\\b",
-  "i",
-);
+const ASKS = /^\W*(what|why|how|who|whom|whose|when|where|which|is|are|was|were|does|do|did|explain|describe|tell me (about|why|how|what))\b/i;
+// "How do I make…", "Is it possible to star this?": opens like a question, but may want it done.
+const ACTS = /\b(add|insert|put|write|make|create|change|update|edit|fix|replace|delete|remove|move|rename|turn|convert|shorten|expand|improve|translate|format|organi[sz]e|split|merge|draw|star|favou?rite|open|switch|set|use|colou?r|connect|trash|apply|in the page|to the page)\b/i;
 
-/** Takes the AI's internal block ids out of a reply: "after block **b3**" → "after that block". */
+/**
+ * True for a message that is plainly a question ("Why is the server step needed?"). The AI is told
+ * so, which keeps its answer in the chat. It is only a hint: whatever the AI does decide to change is
+ * kept, because no list of words can tell every request ("star this page", or one in Hindi).
+ */
+export function plainQuestion(message: string): boolean {
+  const m = message.replace(/\s+/g, " ").trim();
+  return ASKS.test(m) && !ACTS.test(m);
+}
+
+/** Takes the AI's internal ids out of a reply: "after block **b3**" → "after that block", "the Server box (s1)" → "the Server box". */
 export function hideIds(reply: string): string {
   return reply
     .replace(/\b(blocks?)\s+\*{0,2}\[?b\d{1,5}\]?\*{0,2}((?:\s*(?:,|and)\s*\*{0,2}\[?b\d{1,5}\]?\*{0,2})*)/gi, (_, w: string, more: string) =>
       more || /s$/i.test(w) ? "those blocks" : "that block",
     )
+    .replace(/\s?[[(]\*{0,2}[ps]\d{1,4}(?:\s*,\s*[ps]\d{1,4})*\*{0,2}[\])]/g, "")
     .replace(/\[b\d{1,5}\]\s?/g, "");
-}
-
-/** True when the person's message asks for the page to change; false for a plain question. */
-export function wantsChange(message: string): boolean {
-  return CHANGE_WORDS.test(message.replace(/\s+/g, " "));
 }
 
 /* ---------------------------------------------------------------- document review */

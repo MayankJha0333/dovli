@@ -42,6 +42,8 @@ apps/desktop
   and runs it once per request with the program's own sign-in, its tools off and an empty folder
   to work in. The prompts are the server's own (`apps/web/src/lib/aiTasks.ts`), and nothing goes
   through Dovli's server. Notes from a link still use the server's AI.
+- **Tabs**: ⌘T, ⌘W and ⌃Tab (Ctrl on Windows) work the page tabs, from the keyboard or the menu. ⌘W on
+  the last tab closes the window; ⌘⇧W closes it whatever is open.
 - **Closing**: the window finishes writing to disk before it goes. On a Mac, closing the window
   keeps Dovli running (and syncing) in the Dock, as Mac apps do; ⌘Q quits.
 

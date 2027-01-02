@@ -2,13 +2,15 @@
 // all pages, starred, the page tree and tags; the page side shows the open page's contents,
 // to-dos, attachments and links. The dots at the bottom switch sides.
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { childrenOf, displayTitle, favoritePages, tagIndex, type Page } from "@dovli/core";
 import { Icon, IconButton, Kbd, SectionLabel, cn, modKey, type IconName, DovliMark } from "@dovli/ui";
-import { settings } from "@/lib/settings";
+import { settings, useSettings } from "@/lib/settings";
+import { layoutSidebar, resolveSidebar, sectionInfo, type SidebarSectionId } from "@/lib/sidebarSections";
 import { store, useStore } from "@/lib/store";
 import { keepSpaceSidebar, ui, useUI } from "@/lib/ui";
 import { newPage } from "@/features/pages/actions";
+import { linkProps } from "@/features/workspace/linkProps";
 import { PageMenu } from "@/features/page/PageMenu";
 import { PageSide } from "./PageSide";
 import { SyncNotice } from "./SyncNotice";
@@ -20,15 +22,18 @@ const rowBase =
   "group/row relative flex h-row w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left text-base text-ink-2 transition-colors hover:bg-hover hover:text-ink";
 const rowActive = "bg-active text-active-ink font-semibold shadow-active hover:bg-active hover:text-active-ink";
 
-/** Open a page from the sidebar's own list: the list stays in view. */
-function openFromList(id: string) {
-  keepSpaceSidebar();
-  store.navigate({ name: "page", id });
-}
+/** The clicks of a page in the sidebar's own list: opened here, the list stays in view. */
+const pageLink = (id: string) =>
+  linkProps({ name: "page", id }, () => {
+    keepSpaceSidebar();
+    store.navigate({ name: "page", id });
+  });
 
-function NavRow({ icon, label, active, onClick, count, shortcut }: { icon: IconName; label: string; active?: boolean; onClick: () => void; count?: number; shortcut?: string }) {
+type Clicks = Partial<Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onAuxClick" | "onMouseDown">>;
+
+function NavRow({ icon, label, active, count, shortcut, ...clicks }: { icon: IconName; label: string; active?: boolean; count?: number; shortcut?: string } & Clicks) {
   return (
-    <button type="button" className={cn(rowBase, active && rowActive)} aria-current={active ? "page" : undefined} onClick={onClick}>
+    <button type="button" className={cn(rowBase, active && rowActive)} aria-current={active ? "page" : undefined} {...clicks}>
       <Icon name={icon} size={16} className={active ? "" : "text-ink-3"} />
       <span className="flex-1 truncate">{label}</span>
       {!!count && <span className="text-xs tabular-nums text-ink-4">{count}</span>}
@@ -59,7 +64,7 @@ function TreeRow({ page, depth }: { page: Page; depth: number }) {
           type="button"
           className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
           aria-current={active ? "page" : undefined}
-          onClick={() => openFromList(page.id)}
+          {...pageLink(page.id)}
         >
           <span className={cn("w-[18px] flex-none text-center font-serif", active ? "text-accent" : "text-ink-3")}>{page.mark}</span>
           <span className="truncate">{displayTitle(page)}</span>
@@ -124,6 +129,7 @@ function Hint({ children }: { children: React.ReactNode }) {
 function SpaceSide() {
   const pages = useStore((s) => s.pages);
   const route = useStore((s) => s.route);
+  const sections = resolveSidebar(useSettings((s) => s.sidebarSections));
   const [open, setOpen] = useState<Folds>(loadFolds);
   const save = (next: Folds) => {
     setOpen(next);
@@ -159,126 +165,149 @@ function SpaceSide() {
   }, [signedIn]);
   const trashCount = useMemo(() => Object.values(pages).filter((p) => p.deletedAt).length, [pages]);
 
+  const draw: Record<SidebarSectionId, () => React.ReactNode> = {
+    "new-page": () => (
+      <NavRow
+        icon="pagePlus"
+        label="New page"
+        shortcut={`${modKey()}⌥N`}
+        onClick={() => {
+          keepSpaceSidebar();
+          newPage();
+        }}
+      />
+    ),
+    search: () => (
+      <button type="button" onClick={() => ui.set({ palette: true })} className={rowBase}>
+        <Icon name="search" size={16} className="text-ink-3" />
+        <span className="flex-1 text-left">Search</span>
+        <Kbd className="max-[860px]:hidden">{modKey()}K</Kbd>
+      </button>
+    ),
+    home: () => <NavRow icon="home" label="All pages" active={route.name === "home"} {...linkProps({ name: "home" })} />,
+    templates: () => <NavRow icon="templates" label="Templates" active={route.name === "templates"} {...linkProps({ name: "templates" })} />,
+    favourites: () => (
+      <section aria-label="Favourites" className="mt-4">
+        <Fold title="Favourites" open={open.starred} count={favorites.length} onToggle={() => toggle("starred")} />
+        {open.starred &&
+          (favorites.length ? (
+            <ul className="m-0 flex list-none flex-col gap-px p-0">
+              {favorites.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    className={cn(rowBase, route.name === "page" && route.id === p.id && rowActive)}
+                    {...pageLink(p.id)}
+                  >
+                    <span className="w-[18px] flex-none text-center font-serif text-ink-3">{p.mark}</span>
+                    <span className="truncate">{displayTitle(p)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Hint>Add pages to favourites to keep them close.</Hint>
+          ))}
+      </section>
+    ),
+    shared: () =>
+      shared.length > 0 && (
+        <section aria-label="Shared with me" className="mt-4">
+          <Fold title="Shared with me" open={open.shared} count={shared.length} onToggle={() => toggle("shared")} />
+          {open.shared && (
+            <ul className="m-0 flex list-none flex-col gap-px p-0">
+              {shared.map((x) => (
+                <li key={`${x.workspaceId}/${x.pageId}`}>
+                  <a href={`/p/${encodeURIComponent(x.workspaceId)}/${encodeURIComponent(x.pageId)}`} className={cn(rowBase, "no-underline")} title={`Shared by ${x.sharedByName} · ${x.role === "editor" ? "you can edit" : "view only"}`}>
+                    <span className="w-[18px] flex-none text-center font-serif text-ink-3">{x.mark || "¶"}</span>
+                    <span className="flex-1 truncate">{x.title}</span>
+                    {x.role === "viewer" && <Icon name="eye" size={13} className="flex-none text-ink-4" aria-label="View only" />}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ),
+    pages: () => (
+      <section aria-label="Pages" className="mt-4">
+        <Fold
+          title="Pages"
+          open={open.pages}
+          onToggle={() => toggle("pages")}
+          action={
+            <IconButton
+              icon="plus"
+              label="New page"
+              size="xs"
+              onClick={() => {
+                keepSpaceSidebar();
+                newPage();
+              }}
+            />
+          }
+        />
+        {open.pages &&
+          (roots.length ? (
+            <ul role="tree" aria-label="Pages" className="m-0 flex list-none flex-col gap-px p-0">
+              {roots.map((p) => (
+                <TreeRow key={p.id} page={p} depth={0} />
+              ))}
+            </ul>
+          ) : (
+            <Hint>No pages yet.</Hint>
+          ))}
+      </section>
+    ),
+    tags: () => (
+      <section aria-label="Tags" className="mt-4">
+        <Fold title="Tags" open={open.tags} count={tags.length} onToggle={() => toggle("tags")} />
+        {open.tags &&
+          (tags.length ? (
+            <ul className="m-0 flex list-none flex-col gap-px p-0">
+              {tags.map((t) => (
+                <li key={t.tag}>
+                  <button
+                    type="button"
+                    className={cn(rowBase, route.name === "tag" && route.tag === t.tag && rowActive)}
+                    {...linkProps({ name: "tag", tag: t.tag })}
+                  >
+                    <Icon name="hash" size={14} className="text-ink-3" />
+                    <span className="flex-1 truncate">{t.tag}</span>
+                    <span className="text-xs tabular-nums text-ink-4">{t.pages.length}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Hint>Type # and a word in any page to tag it.</Hint>
+          ))}
+      </section>
+    ),
+    trash: () => <NavRow icon="trash" label="Trash" count={trashCount} active={route.name === "trash"} {...linkProps({ name: "trash" })} />,
+  };
+  const { top, rest } = layoutSidebar(sections);
+
   return (
     <>
       <nav aria-label="Main" className="flex flex-col gap-px">
-        <NavRow
-          icon="pagePlus"
-          label="New page"
-          shortcut={`${modKey()}⌥N`}
-          onClick={() => {
-            keepSpaceSidebar();
-            newPage();
-          }}
-        />
-        <button type="button" onClick={() => ui.set({ palette: true })} className={rowBase}>
-          <Icon name="search" size={16} className="text-ink-3" />
-          <span className="flex-1 text-left">Search</span>
-          <Kbd className="max-[860px]:hidden">{modKey()}K</Kbd>
-        </button>
-        <NavRow icon="home" label="All pages" active={route.name === "home"} onClick={() => store.navigate({ name: "home" })} />
-        <NavRow icon="templates" label="Templates" active={route.name === "templates"} onClick={() => store.navigate({ name: "templates" })} />
+        {top.map((id) => (
+          <Fragment key={id}>{draw[id]()}</Fragment>
+        ))}
       </nav>
 
       <div className="-mx-1 mt-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        <section aria-label="Favourites" className="mt-4">
-          <Fold title="Favourites" open={open.starred} count={favorites.length} onToggle={() => toggle("starred")} />
-          {open.starred &&
-            (favorites.length ? (
-              <ul className="m-0 flex list-none flex-col gap-px p-0">
-                {favorites.map((p) => (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      className={cn(rowBase, route.name === "page" && route.id === p.id && rowActive)}
-                      onClick={() => openFromList(p.id)}
-                    >
-                      <span className="w-[18px] flex-none text-center font-serif text-ink-3">{p.mark}</span>
-                      <span className="truncate">{displayTitle(p)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Hint>Add pages to favourites to keep them close.</Hint>
-            ))}
-        </section>
-
-        {shared.length > 0 && (
-          <section aria-label="Shared with me" className="mt-4">
-            <Fold title="Shared with me" open={open.shared} count={shared.length} onToggle={() => toggle("shared")} />
-            {open.shared && (
-              <ul className="m-0 flex list-none flex-col gap-px p-0">
-                {shared.map((x) => (
-                  <li key={`${x.workspaceId}/${x.pageId}`}>
-                    <a href={`/p/${encodeURIComponent(x.workspaceId)}/${encodeURIComponent(x.pageId)}`} className={cn(rowBase, "no-underline")} title={`Shared by ${x.sharedByName} · ${x.role === "editor" ? "you can edit" : "view only"}`}>
-                      <span className="w-[18px] flex-none text-center font-serif text-ink-3">{x.mark || "¶"}</span>
-                      <span className="flex-1 truncate">{x.title}</span>
-                      {x.role === "viewer" && <Icon name="eye" size={13} className="flex-none text-ink-4" aria-label="View only" />}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+        {rest.map((group) =>
+          sectionInfo(group[0]).kind === "list" ? (
+            <Fragment key={group[0]}>{draw[group[0]]()}</Fragment>
+          ) : (
+            <div key={group[0]} className="mt-4 flex flex-col gap-px">
+              {group.map((id) => (
+                <Fragment key={id}>{draw[id]()}</Fragment>
+              ))}
+            </div>
+          ),
         )}
-
-        <section aria-label="Pages" className="mt-4">
-          <Fold
-            title="Pages"
-            open={open.pages}
-            onToggle={() => toggle("pages")}
-            action={
-              <IconButton
-                icon="plus"
-                label="New page"
-                size="xs"
-                onClick={() => {
-                  keepSpaceSidebar();
-                  newPage();
-                }}
-              />
-            }
-          />
-          {open.pages &&
-            (roots.length ? (
-              <ul role="tree" aria-label="Pages" className="m-0 flex list-none flex-col gap-px p-0">
-                {roots.map((p) => (
-                  <TreeRow key={p.id} page={p} depth={0} />
-                ))}
-              </ul>
-            ) : (
-              <Hint>No pages yet.</Hint>
-            ))}
-        </section>
-
-        <section aria-label="Tags" className="mt-4">
-          <Fold title="Tags" open={open.tags} count={tags.length} onToggle={() => toggle("tags")} />
-          {open.tags &&
-            (tags.length ? (
-              <ul className="m-0 flex list-none flex-col gap-px p-0">
-                {tags.map((t) => (
-                  <li key={t.tag}>
-                    <button
-                      type="button"
-                      className={cn(rowBase, route.name === "tag" && route.tag === t.tag && rowActive)}
-                      onClick={() => store.navigate({ name: "tag", tag: t.tag })}
-                    >
-                      <Icon name="hash" size={14} className="text-ink-3" />
-                      <span className="flex-1 truncate">{t.tag}</span>
-                      <span className="text-xs tabular-nums text-ink-4">{t.pages.length}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Hint>Type # and a word in any page to tag it.</Hint>
-            ))}
-        </section>
-
-        <div className="mt-4">
-          <NavRow icon="trash" label="Trash" count={trashCount} active={route.name === "trash"} onClick={() => store.navigate({ name: "trash" })} />
-        </div>
       </div>
     </>
   );
@@ -303,7 +332,7 @@ export function Sidebar() {
       <div className="mb-1 flex h-10 items-center gap-2 px-1.5">
         <button
           type="button"
-          onClick={() => store.navigate({ name: "home" })}
+          {...linkProps({ name: "home" })}
           className="-m-1 flex min-w-0 items-center gap-2.5 rounded-md p-1 hover:bg-hover"
         >
           <DovliMark size={26} />
@@ -327,7 +356,7 @@ export function Sidebar() {
       <SyncNotice />
       {/* One quiet row: the two sides of the sidebar in the middle, Settings on the right. */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center pt-1">
-        <span aria-hidden="true" />
+        <IconButton icon="sliders" label="Customise sidebar" size="sm" className="justify-self-start" onClick={() => ui.set({ settings: "sidebar" })} />
         <div role="tablist" aria-label="Sidebar view" className="flex items-center justify-center gap-1">
           {(
             [

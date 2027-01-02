@@ -68,6 +68,10 @@ export interface Painter {
   endReplay(): void;
   /** Bring one part of an answer into view. */
   focus(lessonId: string, part: number): void;
+  /** Every shape on the board, removed ones included, for the assistant to read and change. */
+  elements(): readonly any[];
+  /** Put changed shapes on the board, as one ⌘Z step, and bring `show` into view if it's out of it. */
+  write(elements: readonly any[], files: Record<string, any>, show: string[]): void;
 }
 
 const KEY = "dovli.tutor.v1";
@@ -348,13 +352,21 @@ export const tutor = {
     set(pageId, { asking, error: null });
   },
 
-  /** Plan a lesson on a topic, then teach its first step. */
-  start(pageId: string, topic: string) {
+  /**
+   * Plan a lesson on a topic, then teach its first step. `onRequest` is for something the person typed:
+   * it is called instead when the AI says it's a request to change something, not a question.
+   */
+  start(pageId: string, topic: string, onRequest?: () => void) {
     const clean = topic.trim().replace(/\s+/g, " ");
     if (!clean) return;
     run(pageId, async (signal) => {
       set(pageId, { phase: "teaching", lesson: null, busy: "plan", say: "", label: "Working out the answer", auto: true });
-      const plan = parsePlan(JSON.stringify((await ask({ task: "plan", topic: clean }, () => {}, signal)).plan ?? null));
+      const res = await ask({ task: "plan", topic: clean, ...(onRequest ? { typed: true } : {}) }, () => {}, signal);
+      if (res.request && onRequest) {
+        set(pageId, { ...EMPTY, phase: "ask" });
+        return onRequest();
+      }
+      const plan = parsePlan(JSON.stringify(res.plan ?? null));
       if (!plan) throw new TutorError("I couldn't work out how to answer that. Try asking it another way.");
       set(pageId, { lesson: { id: uid(), topic: clean, plan, index: -1, history: [], path: [], x: null, updatedAt: Date.now() } });
       await teach(pageId, 0, signal);
@@ -381,6 +393,8 @@ export const tutor = {
 
   /** Whether the board is open and can be drawn on. */
   ready: (pageId: string) => painters.has(pageId),
+  /** The open board itself, for the assistant to read and change. Null when it isn't on screen. */
+  board: (pageId: string): Painter | null => painters.get(pageId) ?? null,
 
   /** Bring the part of the board a message is about into view. */
   focus(pageId: string, part: number) {
@@ -416,15 +430,19 @@ export const tutor = {
   },
 
   /** A question in the middle of the lesson. The AI reads the board first. */
-  doubt(pageId: string, question: string) {
-    const { lesson, busy } = get(pageId);
+  doubt(pageId: string, question: string, onRequest?: () => void) {
+    const { lesson, busy, say, label } = get(pageId);
     const clean = question.trim().replace(/\s+/g, " ");
     if (!lesson || busy || !clean) return;
     const index = Math.max(0, lesson.index);
     run(pageId, async (signal) => {
       set(pageId, { auto: false, busy: "think", say: "", label: "Your question" });
       const board = painters.get(pageId)?.boardText() ?? "";
-      const res = await ask({ task: "doubt", topic: lesson.topic, plan: lesson.plan, index, history: lesson.history, question: clean, board }, (text) => set(pageId, { say: text }), signal);
+      const res = await ask({ task: "doubt", topic: lesson.topic, plan: lesson.plan, index, history: lesson.history, question: clean, board, ...(onRequest ? { typed: true } : {}) }, (text) => set(pageId, { say: text }), signal);
+      if (res.request && onRequest) {
+        set(pageId, { busy: null, say, label });
+        return onRequest();
+      }
       const step = parseStep(JSON.stringify(res.step ?? {}));
       const { path } = await deliver(pageId, { chip: "YOUR QUESTION", heading: clean.length > 90 ? `${clean.slice(0, 88).trimEnd()}…` : clean }, step, signal, false, clean);
       const now = get(pageId).lesson;

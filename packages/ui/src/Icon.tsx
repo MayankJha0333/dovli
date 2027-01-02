@@ -52,6 +52,20 @@ const ICONS = {
       <path d="M3 2.8v2.6h2.6" />
     </>
   ),
+  grip: (
+    <>
+      {[4, 8, 12].map((y) => (
+        <path key={y} d={`M6 ${y}h.01M10 ${y}h.01`} strokeWidth="2.2" />
+      ))}
+    </>
+  ),
+  sliders: (
+    <>
+      <path d="M2.8 5h5M11.2 5h2M2.8 11h2M8.2 11h5" />
+      <circle cx="9.5" cy="5" r="1.7" />
+      <circle cx="6.5" cy="11" r="1.7" />
+    </>
+  ),
   menu: <path d="M2.8 4.6h10.4M2.8 8h10.4M2.8 11.4h10.4" />,
   close: <path d="m4 4 8 8M12 4l-8 8" />,
   chevron: <path d="m6 3.6 4.4 4.4L6 12.4" />,
@@ -159,6 +173,20 @@ const ICONS = {
     <>
       <rect x="4.4" y="1.8" width="7.2" height="12.4" rx="1.6" />
       <path d="M7.2 12h1.6" />
+    </>
+  ),
+  open: <path d="M6.6 3.6H4a.8.8 0 0 0-.8.8V12a.8.8 0 0 0 .8.8h7.6a.8.8 0 0 0 .8-.8V9.4M9.4 3.2h3.4v3.4M12.6 3.4 7.6 8.4" />,
+  shape: (
+    <>
+      <rect x="2.4" y="2.8" width="7" height="5.6" rx="1.4" />
+      <circle cx="10.4" cy="10.2" r="3.2" />
+    </>
+  ),
+  connect: (
+    <>
+      <circle cx="3.9" cy="12.1" r="1.7" />
+      <circle cx="12.1" cy="3.9" r="1.7" />
+      <path d="M3.9 10.4V8.9a1 1 0 0 1 1-1h6.2a1 1 0 0 0 1-1V5.6" />
     </>
   ),
   sparkles: (

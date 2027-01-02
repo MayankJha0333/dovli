@@ -143,8 +143,19 @@ Modelled on Craft's:
   for any emoji you paste, and Remove icon.
 - **All pages** (Home): every page as a small picture of itself, shown as cards, a grid or a
   list, sorted by last edited, date created or title, with a filter box.
-- **Assistant** (bottom right of a page): summarise, the four reviews, or rewrite the selected
-  text.
+- **Assistant** (⌘J, beside a page, a whiteboard or Home): it knows the pages in the workspace and
+  can write, restyle, move, star, make, open and trash them, change the app's theme, and change
+  what's on a whiteboard. Every AI answers in the same JSON (`lib/aiTasks.ts`); each change is
+  checked where the answer comes in (`cleanChange` in `lib/assistantCore.ts`), worked out by pure,
+  tested functions (`assistantCore.ts` for a page's text, `boardCore.ts` for shapes,
+  `workspaceCore.ts` for pages and Undo), and saved by `lib/assistant.ts`. In Edit mode changes
+  apply at once, except the trash, another page's contents, any web address that is in neither the
+  person's messages nor their pages (a link, or just written out), anything more that loads by
+  itself (a picture, a preview, one more copy of either) unless the person wrote its address in the
+  message they just sent, and any Mermaid that isn't a plain flowchart (`lib/plainFlowchart.ts`): those wait for Apply, decided from
+  the planned blocks (`needsApply`). So does everything in an answer that isn't one JSON object and
+  nothing else, since the rest may be JSON the AI is quoting from a page. On a whiteboard, `askBoard` (`lib/boardActions.ts`) decides
+  whether the assistant changes something or the guide (`lib/tutor.ts`) draws an answer.
 
 ## The page panels
 
@@ -155,8 +166,9 @@ The top right of every page has **Share** and three panels, in the spirit of Cra
   Box decorations, text colour and font. It works on the selected text, or else on the line with
   the cursor. The actions live in `packages/editor/src/format.ts`.
 - **Style**: page style, custom backdrop / paper / text / accent colours, cover, divider style,
-  page font (System, Serif, Mono, Round) and wide page. Saved on the page as `look`
-  (`packages/theme/src/pageLook.ts` turns it into CSS variables).
+  page font (System, Serif, Mono, Round, Humanist, Editorial, Slab, Geometric, Narrow, Hand) and
+  wide page. Saved on the page as `look` (`packages/theme/src/pageLook.ts` turns it into CSS
+  variables). The cover picker's Photos tab lists `apps/web/src/features/page/photoCatalogue.ts`.
 - **Info** (⌘⇧I): dates, location, stats, outline, links, tags, AI summary and document review;
   the Actions tab has Present, find, favourite, move, duplicate, export, backups and delete.
 

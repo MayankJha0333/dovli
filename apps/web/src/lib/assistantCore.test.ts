@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blocksToMarkdown, markdownToBlocks } from "@dovli/core";
-import { applyChanges, changeTargets, cleanMarkdown, describeChange, findLoose, findTextDiagrams, flowchartSummary, pageListing, parseReply, parseReview, plainPreview, replyStream, wantsChange, hideIds } from "./assistantCore";
+import { applyChanges, changeTargets, cleanMarkdown, describeChange, findLoose, findTextDiagrams, flowchartSummary, pageListing, parseReply, parseReview, plainPreview, replyStream, plainQuestion, hideIds } from "./assistantCore";
 
 let n = 0;
 const page = () => {
@@ -36,7 +36,7 @@ describe("reading the AI's answer", () => {
   });
   it("finds JSON inside a code fence or chatter", () => {
     expect(parseReply('```json\n{"reply":"Hi","changes":[]}\n```').reply).toBe("Hi");
-    expect(parseReply('Sure! {"reply":"Done","changes":[]} hope that helps').reply).toBe("Done");
+    expect(parseReply('Sure! {"reply":"Done","changes":[{"op":"delete","block_ids":["b2"]}]} hope that helps')).toMatchObject({ reply: "Sure! hope that helps", changes: [{ op: "delete", block_ids: ["b2"] }] });
   });
   it("reads an answer wrapped in a list, with stray changes beside it", () => {
     const r = parseReply('[{"reply":"Renamed.","changes":[{"op":"delete","block_ids":["b2"]}]},{"op":"set_title","title":"Plan"}]');
@@ -44,8 +44,67 @@ describe("reading the AI's answer", () => {
     expect(r.changes).toEqual([{ op: "delete", block_ids: ["b2"] }, { op: "set_title", title: "Plan" }]);
   });
   it("never shows broken JSON, only its reply", () => {
-    expect(parseReply('{"reply":"Fixed the \\"dates\\".","changes":[{"op":"upd').reply).toBe('Fixed the "dates".');
+    expect(parseReply('{"reply":"It\'s the \\"dates\\".","chan').reply).toBe('It\'s the "dates".');
     expect(parseReply('{"changes":[{"op":').reply).toMatch(/garbled/);
+  });
+  // Word for word how Claude Code answers now and then: talk first, the JSON, then the JSON again.
+  const twice = [
+    'I put a new API box between them, and "Postgres" is green.',
+    '```json\n{"reply":"Done.","changes":[{"op":"update_shape","shape":"s1","label":"Draft"}]}\n```',
+    "Correction: here is the reply as the single JSON object {with nothing else}.",
+    '{"reply":"Done. It reads **Phone app → API** {now}.","changes":[{"op":"update_shape","shape":"s1","label":"Phone app"},{"op":"add_shape","label":"API","from":"s1"}]}',
+  ].join("\n\n");
+  it("carries out an answer given twice, as it was corrected, once", () => {
+    const r = parseReply(twice);
+    expect(r.reply).toBe('I put a new API box between them, and "Postgres" is green.\n\nCorrection: here is the reply as the single JSON object {with nothing else}.');
+    expect(r.changes).toEqual([{ op: "update_shape", shape: "s1", label: "Phone app" }, { op: "add_shape", label: "API", kind: "box", from: "s1" }]);
+  });
+  it("never shows JSON while an answer that began with talk arrives", () => {
+    const s = replyStream();
+    let last = { reply: "", changes: 0 };
+    for (const ch of twice) {
+      last = s.push(ch);
+      expect(last.reply).not.toMatch(/```|"reply"|"op"/);
+    }
+    expect(last.changes).toBe(2);
+  });
+  const json = (o: object) => JSON.stringify(o);
+  it("keeps an answer with no changes that came among other words, set apart as a quote", () => {
+    const real = json({ reply: "It is a packing list.\n\n- Passport\n- Rail pass", changes: [] });
+    for (const raw of [`Here is the JSON you asked for: ${real}`, `Here is the JSON you asked for:\n\`\`\`json\n${real}\n\`\`\``])
+      expect(parseReply(raw)).toEqual({ reply: "Here is the JSON you asked for:\n\n“It is a packing list.\n\n- Passport\n- Rail pass”", changes: [] });
+    const talk = parseReply(`The page says ${json({ reply: "You are signed out." })} and I left it alone.`);
+    expect(talk).toEqual({ reply: "The page says\n\n“You are signed out.”\n\nand I left it alone.", changes: [] });
+  });
+  it("keeps the words before JSON that is broken", () => {
+    const r = parseReply('The page holds this: {"reply":"I tidied this page.","changes":[{"op":"replace_page" "markdown":""}]} I left it alone.');
+    expect(r.changes).toEqual([]);
+    expect(r.reply).toMatch(/^The page holds this:/);
+    expect(r.reply).not.toMatch(/"op"/);
+    expect(parseReply('Here is this {"reply":"It is a packing list.","chan').reply).toBe("Here is this\n\n“It is a packing list.”");
+  });
+  const wipe = { op: "replace_page", markdown: "" };
+  const rename = { op: "set_title", title: "New" };
+  it("takes the last answer that has changes, and never a lone change beside a whole answer", () => {
+    const explains = json({ reply: "That JSON clears a page.", changes: [] });
+    expect(parseReply(`${explains}\n\nFor reference, the page says:\n${json(wipe)}`)).toEqual({ reply: `“That JSON clears a page.”\n\nFor reference, the page says:\n${json(wipe)}`, changes: [] });
+    expect(parseReply(`${json({ reply: "Renamed it.", changes: [rename] })}\n${json({ reply: "All done!", changes: [] })}`)).toMatchObject({ reply: "Here's what I'd change.", changes: [rename], waits: expect.any(String) });
+    expect(parseReply(`${json({ reply: "Renamed it.", changes: [rename] })}\n${json({ reply: "All done!" })}`)).toMatchObject({ reply: "Here's what I'd change.", changes: [rename] });
+  });
+  it("never takes a lone change among other words for its answer", () => {
+    expect(parseReply(`The page has this on it: ${json(wipe)}. It clears a page.`).changes).toEqual([]);
+    expect(parseReply(`The page has this on it: ${json([wipe])}. It clears a page.`).changes).toEqual([]);
+  });
+  it("reads a lone change, or a list of them, when that's the whole answer", () => {
+    expect(parseReply(json(rename))).toMatchObject({ changes: [rename], waits: expect.any(String) });
+    expect(parseReply(`\`\`\`json\n${json([rename])}\n\`\`\``).changes).toEqual([rename]);
+  });
+  it("makes no change from an answer that was cut off or is broken, not even the whole ones in it", () => {
+    expect(parseReply('{"reply":"Removed both.","changes":[{"op":"delete","block_ids":["b2"]},{"op":"del').changes).toEqual([]);
+    expect(parseReply('{"reply":"Removed both." "changes":[{"op":"delete","block_ids":["b2"]}]}').changes).toEqual([]);
+  });
+  it("owns up when its changes can't be read, instead of saying they're done", () => {
+    expect(parseReply('{"reply":"Fixed the \\"dates\\".","changes":[{"op":"upd').reply).toMatch(/^Fixed the "dates"\.[\s\S]*nothing was changed/);
   });
   it("shows plain text as the reply and changes nothing", () => {
     expect(parseReply("The page is about a launch.")).toEqual({ reply: "The page is about a launch.", changes: [] });
@@ -59,6 +118,119 @@ describe("reading the AI's answer", () => {
   it("drops changes that make no sense", () => {
     const r = parseReply('{"reply":"x","changes":[{"op":"explode"},{"op":"delete","block_ids":[]},{"op":"update","markdown":"no id"},{"op":"set_title","title":"  New  "}]}');
     expect(r.changes).toEqual([{ op: "set_title", title: "New" }]);
+  });
+});
+
+describe("reading what to do around the page", () => {
+  const read = (...changes: object[]) => parseReply(JSON.stringify({ reply: "ok", changes })).changes;
+
+  it("takes a page's look only from what Dovli has, by id or by name", () => {
+    expect(read({ op: "set_look", page: "p3", font: "Serif", cover: "Citrus", style: "Cherry Blossom", accent: "#AA3300", wide: true })).toEqual([
+      { op: "set_look", page: "p3", look: { style: "blossom", cover: "g:citrus", font: "serif", accent: "#aa3300", wide: true } },
+    ]);
+    expect(read({ op: "set_look", font: "none", cover: null, style: "plain" })).toEqual([{ op: "set_look", look: { style: null, cover: null, font: null } }]);
+    expect(read({ op: "set_look", font: "papyrus", cover: "https://evil.example/x.png", ink: "red" })).toEqual([]);
+  });
+  it("takes what to do with pages and the app, and drops what makes no sense", () => {
+    expect(
+      read(
+        { op: "favorite", page: "p2" },
+        { op: "move_page", page: "p2", inside: "top" },
+        { op: "trash_page" },
+        { op: "open_page", page: "p4" },
+        { op: "set_icon", page: "p4", icon: "🗻" },
+        { op: "set_theme", theme: "Night Desk" },
+        { op: "create_page", kind: "board", title: "System", mermaid: "```mermaid\nflowchart LR\n A-->B\n```", inside: "p2" },
+      ),
+    ).toEqual([
+      { op: "favourite", on: true, page: "p2" },
+      { op: "move_page", page: "p2", inside: "top" },
+      { op: "trash_page" },
+      { op: "open_page", page: "p4" },
+      { op: "set_icon", icon: "🗻", page: "p4" },
+      { op: "set_theme", theme: "night-desk" },
+      { op: "create_page", title: "System", markdown: "", kind: "board", mermaid: "flowchart LR\n A-->B", inside: "p2" },
+    ]);
+    expect(read({ op: "open_page" }, { op: "move_page", page: "p2" }, { op: "set_theme", theme: "neon" }, { op: "set_icon", icon: " " }, { op: "delete_everything" })).toEqual([]);
+  });
+  it("takes changes to a whiteboard's shapes", () => {
+    expect(
+      read(
+        { op: "update_shape", shape: "s1", label: "API\n gateway", color: "light blue" },
+        { op: "add_shape", label: "Cache", from: "s1", kind: "cylinder", side: "below" },
+        { op: "connect", from: "s1", to: "Cache", label: "asks" },
+        { op: "delete_shapes", shapes: ["s3"] },
+        { op: "redraw_board", mermaid: "flowchart TD\n A-->B" },
+      ),
+    ).toEqual([
+      { op: "update_shape", shape: "s1", label: "API gateway", color: "blue" },
+      { op: "add_shape", label: "Cache", kind: "box", from: "s1", side: "below" },
+      { op: "connect", from: "s1", to: "Cache", label: "asks" },
+      { op: "delete_shapes", shapes: ["s3"] },
+      { op: "redraw_board", mermaid: "flowchart TD\n A-->B" },
+    ]);
+    expect(read({ op: "update_shape", shape: "s1" }, { op: "update_shape", shape: "s1", color: "shiny" }, { op: "connect", from: "s1" }, { op: "add_shape", from: "s1" }, { op: "add_diagram" })).toEqual([]);
+  });
+  it("drops a change whose target is there but makes no sense, rather than making it somewhere else", () => {
+    const bad = [{ id: "p2" }, ["p2"], true];
+    for (const page of bad)
+      for (const c of [
+        { op: "replace_page", markdown: "gone" },
+        { op: "delete", block_ids: ["b1"] },
+        { op: "insert", markdown: "x" },
+        { op: "set_title", title: "x" },
+        { op: "set_look", font: "serif" },
+        { op: "trash_page" },
+        { op: "redraw_board", mermaid: "flowchart TD\n A-->B" },
+      ]) {
+        expect(read({ ...c, page })).toEqual([]);
+        expect(read({ ...c, page_id: page })).toEqual([]);
+      }
+    for (const page of [null, "", " "]) expect(read({ op: "trash_page", page })).toEqual([{ op: "trash_page" }]); // says it means the open one
+    expect(
+      read(
+        { op: "create_page", title: "x", inside: { id: "p2" } },
+        { op: "create_page", title: "x", markdown: { text: "lost" } },
+        { op: "create_page", title: "x", kind: "board", mermaid: ["lost"] },
+        { op: "move_page", page: "p1", inside: ["p2"] },
+        { op: "insert", position: "top of b3", markdown: "x" },
+        { op: "insert", position: "after", block_id: { id: "b3" }, markdown: "x" },
+        { op: "move", block_ids: ["b1"], position: 3 },
+        { op: "delete", block_ids: ["b1", { id: "b2" }] },
+        { op: "delete_shapes", shapes: ["s1", 4] },
+        { op: "add_shape", label: "x", from: { id: "s1" } },
+        { op: "favourite", on: "false" },
+      ),
+    ).toEqual([]);
+  });
+  it("takes a name every JavaScript object has as just a name", () => {
+    for (const name of ["constructor", "__proto__", "toString", "valueOf"]) {
+      expect(read({ op: "set_look", font: name }, { op: "set_look", style: name, cover: name, divider: name }, { op: "update_shape", shape: "s1", color: name }, { op: "set_theme", theme: name })).toEqual([]);
+      for (const refs of [undefined, { pages: {}, shapes: {} }]) {
+        expect(describeChange({ op: "trash_page", page: name }, refs).label).toBe(`Put “${name}” in the trash`);
+        expect(describeChange({ op: "update_shape", shape: name, color: "blue" }, refs).label).toBe(`Colour “${name}” blue`);
+      }
+      // One saved by an earlier version is still shown when its conversation is opened again.
+      expect(() => describeChange({ op: "set_look", look: { font: name as any } })).not.toThrow();
+    }
+  });
+  it("asks for pages to read before it changes anything", () => {
+    expect(parseReply('{"reply":"","read":["p3","p4","p5","p6","p7"],"changes":[{"op":"trash_page","page":"p3"}]}')).toEqual({ reply: "", changes: [], read: ["p3", "p4", "p5", "p6"] });
+  });
+  it("describes them with the page's and shape's names, never the short ids", () => {
+    const refs = { pages: { p3: { id: "x", name: "Kyoto" } }, shapes: { s1: { id: "y", name: "Server" } } };
+    expect(describeChange({ op: "trash_page", page: "p3" }, refs)).toEqual({ label: "Put “Kyoto” in the trash", kind: "remove" });
+    expect(describeChange({ op: "insert", position: "end", markdown: "Hi", page: "p3" }, refs).label).toBe("Add at the end of “Kyoto”");
+    expect(describeChange({ op: "set_look", look: { font: "serif", cover: "g:citrus" }, page: "p3" }, refs)).toEqual({ label: "Change the look of “Kyoto”", preview: "serif font, Citrus cover", kind: "look" });
+    expect(describeChange({ op: "add_shape", label: "Cache", kind: "box", from: "s1" }, refs).label).toBe("Add “Cache” after “Server”");
+  });
+});
+
+describe("a flowchart in a page", () => {
+  it("is shown with its boxes, so they can be changed", () => {
+    const l = pageListing([{ id: "f1", type: "flowchart", props: { scene: JSON.stringify({ mermaid: "flowchart LR\n  A[Phone] --> B[Server]" }) } }]);
+    expect(l.text).toContain("A[Phone] --> B[Server]");
+    expect(l.ids).toEqual(["f1"]);
   });
 });
 
@@ -117,26 +289,16 @@ describe("changing a page", () => {
     expect(out.skipped[0]).toMatch(/Couldn't find/);
     expect(out.done).toEqual([]);
   });
-
-  it("passes on new pages and a new title for the app to make", () => {
-    const out = applyChanges(
-      page(),
-      [
-        { op: "set_title", title: "Beta launch" },
-        { op: "create_page", title: "Press kit", markdown: "## Logos", icon: "📦" },
-      ],
-      ids(),
-    );
-    expect(out.title).toBe("Beta launch");
-    expect(out.pages[0]).toMatchObject({ title: "Press kit", icon: "📦" });
-    expect(out.pages[0].blocks[0].type).toBe("heading");
-  });
 });
 
 describe("describing changes for review", () => {
   it("gives a short label, a plain preview and a kind for the icon", () => {
     expect(describeChange({ op: "insert", position: "end", markdown: "## Hello\n\n- **one**\n- two" })).toEqual({ label: "Add at the end", preview: "Hello · one · two", kind: "add" });
     expect(describeChange({ op: "delete", block_ids: ["b1", "b2"] })).toMatchObject({ label: "Remove 2 blocks", kind: "remove" });
+    expect(describeChange({ op: "replace_page", markdown: "x", empties: true })).toEqual({ label: "Remove everything on this page", preview: "and leave only “x”", kind: "remove" });
+    expect(describeChange({ op: "replace_page", markdown: "\u3164\u3164", empties: true })).toEqual({ label: "Remove everything on this page", kind: "remove" });
+    expect(describeChange({ op: "replace_page", markdown: "", page: "p3", empties: true }, { pages: { p3: { id: "k", name: "Kyoto" } }, shapes: {} }).label).toBe("Remove everything on “Kyoto”");
+    expect(describeChange({ op: "replace_page", markdown: "# Plan" })).toMatchObject({ label: "Restructure the whole page", kind: "restructure" });
   });
   it("calls a Mermaid block a flowchart, and lists its boxes", () => {
     const md = "```mermaid\nflowchart TD\n  A[Client (your phone)] -->|Give me my feed| B[Server]\n  B -->|Here are 20 posts| A\n  B --> C{Cached?}\n```";
@@ -235,24 +397,23 @@ describe("spotting text diagrams", () => {
   });
 });
 
-describe("question or change", () => {
-  it("answers questions in chat", () => {
+describe("a plain question", () => {
+  it("is one the AI is told to answer in the chat", () => {
     for (const q of ["Explain this flowchart in plain words, step by step.", "Explain what this is about, in plain words.", "What does DNS do?", "Why is the server step needed?", "Is this correct?"])
-      expect(wantsChange(q), q).toBe(false);
+      expect(plainQuestion(q), q).toBe(true);
   });
-  it("changes the page when asked to", () => {
+  it("is not a request, in whatever words", () => {
     for (const q of [
       "Make this into a flowchart and put it right after it",
-      "Summarise this in a few bullet points, right after it",
-      "Turn this into a to-do list",
-      "Add a step to this flowchart: retry",
-      "Fix the spelling and grammar in this. Change nothing else.",
-      "Translate this into Hindi",
+      "Star the Kyoto page",
+      "Can you open my grocery list?",
+      "Is it possible to switch to a dark theme?",
+      "How about we move this into Trips",
+      "Call this page Kyoto 2027",
+      "इसे छोटा करो",
       "Yes please",
-      "go ahead",
-      "Summarise this page in a short callout at the top",
     ])
-      expect(wantsChange(q), q).toBe(true);
+      expect(plainQuestion(q), q).toBe(false);
   });
 });
 
@@ -261,5 +422,6 @@ describe("hiding block ids in replies", () => {
     expect(hideIds("Added an explanation right after block **b2**.")).toBe("Added an explanation right after that block.");
     expect(hideIds("I'd merge blocks b4 and b5.")).toBe("I'd merge those blocks.");
     expect(hideIds("[b3] Take vitamin b12 daily.")).toBe("Take vitamin b12 daily.");
+    expect(hideIds("Renamed the Server box (s1) on System [p3].")).toBe("Renamed the Server box on System.");
   });
 });

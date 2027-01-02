@@ -1,21 +1,61 @@
 // Things the assistant does between a whiteboard and notes, on request: turn what's on a board
 // into a note, put a board into a note, draw a note out on a new board. None of them needs an AI:
 // they move what's already there. (The answers themselves come from lib/tutor.ts and lib/assistant.ts.)
+//
+// It also decides who answers what's typed on a board (boardRoute, askBoard): see there.
 
 import { displayTitle, h2, p, previewLines, quote, subpage, type Page } from "@dovli/core";
+import { assistant } from "./assistant";
 import { store } from "./store";
-import type { Lesson } from "./tutor";
+import { tutor, type Lesson } from "./tutor";
 import { getActiveEditor, ui } from "./ui";
 
-/** What a typed request on a board is asking for, when it isn't something to draw. */
-export type BoardIntent = "note" | "attach";
+/**
+ * Where something typed on a board goes.
+ *   note, attach   moving the board or its answer into a note: done straight away, no AI
+ *   do             a request to change or manage something: the assistant (lib/assistant.ts)
+ *   explain        anything else: the guide, who answers by drawing (lib/tutor.ts)
+ */
+export type BoardRoute = "note" | "attach" | "do" | "explain";
 
-export function boardIntent(text: string): BoardIntent | null {
-  const t = text.toLowerCase();
-  const page = /\b(notes?|page|doc|document)\b/;
-  if (/\b(add|attach|put|link|connect|embed|insert)\b/.test(t) && page.test(t) && /\b(board|whiteboard|this|it)\b/.test(t)) return "attach";
-  if (/\b(make|create|save|turn|write|convert|export|summari[sz]e)\b/.test(t) && page.test(t)) return "note";
-  return null;
+const POLITE = /^\W*((please|pls|now|ok|okay|then|also|and|hey|hi)\b[\s,]*|(can|could|would|will) you\b\s*(please\b\s*)?|i (want|need|would like|'d like) (you )?to\b\s*)*/;
+// Opens with something to do. "Draw…" and "Show me…" aren't here: drawing an answer is the guide's work.
+const DO = /^(rename|relabel|retitle|label|change|update|edit|modify|add|insert|delete|remove|erase|clear|connect|disconnect|link|join|move|put|re-?colou?r|colou?r|paint|highlight|make|turn|replace|set|swap|switch|fix|correct|star|unstar|favou?rite|bookmark|open|go to|trash|bin|redraw|rearrange|tidy|clean|organi[sz]e|simplify|translate|shorten|split|merge|create|save|use)\b/;
+// "Make a flowchart of how login works" asks for an answer, drawn.
+const DRAWN = /^(make|create)\s+(me\s+)?(an?\s+|the\s+)?([\w-]+\s+){0,2}(flow ?charts?|diagrams?|drawings?|charts?|mind ?maps?|pictures?|sketch(es)?|lessons?|explanations?)\b/;
+
+export function boardRoute(text: string): BoardRoute {
+  const t = text.toLowerCase().trim();
+  const note = "(notes?|page|doc|document)\\b";
+  // "Add this board to my meeting notes", not "add a Notes box to this board".
+  if (new RegExp(`\\b(add|attach|put|link|connect|embed|insert)\\s+(this|it|(the |my )?(white)?board)\\b.*\\b(to|into|in|inside|on)\\b.*\\b${note}`).test(t)) return "attach";
+  // "Save this as a note", not "make a page for my shopping".
+  const it = "\\b(this|it|that|board|whiteboard|answer|lesson)\\b";
+  if (new RegExp(`\\b(make|create|save|turn|write|convert|export|summari[sz]e)\\b(.*${it}.*\\b(as|into|to|in)\\b.*\\b${note}|.*\\b${note}.*\\b(of|from|about|with|for)\\b.*${it}| as an? ${note})`).test(t)) return "note";
+  const ask = t.replace(POLITE, "");
+  return DO.test(ask) && !DRAWN.test(ask) ? "do" : "explain";
+}
+
+/**
+ * Ask on a board. The first words settle the clear cases, so a plain question goes straight to the
+ * guide, and a plain request straight to the assistant, with one AI call each. No list of words can
+ * settle the rest ("the Server should be called API", or Hindi), so whoever gets the message can say
+ * it's for the other: that costs a second call only when the words misled. It is handed over once, so
+ * it can't go round. `show` is told who answers, for windows where only one of them fits.
+ */
+export function askBoard(pageId: string, text: string, show: (who: "assistant" | "guide") => void = () => {}) {
+  const guide = (onRequest?: () => void) => {
+    show("guide");
+    const { lesson } = tutor.get(pageId);
+    if (lesson && lesson.index >= 0) tutor.doubt(pageId, text, onRequest);
+    else tutor.start(pageId, text, onRequest);
+  };
+  const helper = (onExplain?: () => void) => {
+    show("assistant");
+    void assistant.send(text, { onExplain });
+  };
+  if (boardRoute(text) === "do") helper(() => guide());
+  else guide(() => helper());
 }
 
 /** The question as the person would say it. "Draw this page" sends the page's text along; that part isn't shown. */

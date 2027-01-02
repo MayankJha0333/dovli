@@ -22,10 +22,13 @@ export function AssistantButton() {
         type="button"
         onClick={() => assistant.toggle(true)}
         title={`Assistant (${modKey()}J)`}
-        className="pointer-events-auto flex h-10 items-center gap-2 rounded-full px-4 text-base font-semibold text-ink shadow-pop surface-raised transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-[640px]:size-11 max-[640px]:justify-center max-[640px]:px-0"
+        className="pointer-events-auto flex h-10 items-center gap-2 rounded-full pl-3.5 pr-2 text-base font-semibold text-ink shadow-pop surface-raised transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent max-[640px]:size-11 max-[640px]:justify-center max-[640px]:px-0"
       >
         <Icon name="sparkles" size={16} className="text-accent" />
         <span className="max-[640px]:sr-only">Assistant</span>
+        <span aria-hidden="true" className="rounded-full bg-well px-2 py-0.5 text-2xs font-semibold text-ink-3 max-[640px]:hidden">
+          {modKey()}J
+        </span>
       </button>
     </div>
   );

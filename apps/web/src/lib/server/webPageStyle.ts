@@ -2,7 +2,7 @@
 // recipe gets Café, code gets Graphite, travel gets Desert Dunes…), then, when that's unclear, the
 // site's own brand colour. No AI, so it works for both notes and full articles and costs nothing.
 
-import { DEFAULT_PAGE_STYLE, PAGE_STYLES } from "@dovli/theme";
+import { CLASSIC_STYLES, DEFAULT_PAGE_STYLE } from "@dovli/theme";
 
 export interface StyleSignals {
   host: string;
@@ -179,7 +179,7 @@ export function styleFromColor(color: string): string | null {
   if (!site || site[1] < 0.3 || site[2] < 0.12 || site[2] > 0.92) return null;
   let best: string | null = null;
   let bestGap = 40; // degrees: further than this, no style really matches
-  for (const s of PAGE_STYLES) {
+  for (const s of CLASSIC_STYLES) {
     const a = hsl(s.accent);
     if (s.dark || !a || a[1] < 0.3) continue;
     const gap = Math.min(Math.abs(a[0] - site[0]), 360 - Math.abs(a[0] - site[0]));

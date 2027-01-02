@@ -10,6 +10,7 @@ import { getActiveEditor } from "@/lib/ui";
 import { BoardSketch, DocPreview, sketchOf } from "@/features/home/cards";
 import { find, useFind } from "@/lib/find";
 import { FindTab } from "./FindTab";
+import { linkProps } from "@/features/workspace/linkProps";
 import { scrollToBlock } from "@/features/page/PageInfo";
 
 type Tab = "contents" | "todos" | "files" | "links" | "find";
@@ -176,7 +177,7 @@ function Files({ page }: { page: Page }) {
 
 function PageLinkRow({ page }: { page: Page }) {
   return (
-    <button type="button" onClick={() => store.navigate({ name: "page", id: page.id })} className={itemRow}>
+    <button type="button" {...linkProps({ name: "page", id: page.id })} className={itemRow}>
       <span className="w-4 flex-none text-center font-serif text-ink-3">{page.mark}</span>
       <span className="truncate">{displayTitle(page)}</span>
     </button>

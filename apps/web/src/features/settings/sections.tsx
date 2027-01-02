@@ -107,6 +107,11 @@ export function Appearance() {
         <Row label="Show the sidebar" hint={`Hide it for more room to write. Toggle with ${modKey()}\\.`}>
           <Switch label="Show the sidebar" checked={!s.sidebarHidden} onCheckedChange={(v) => settings.set({ sidebarHidden: !v })} />
         </Row>
+        <Row label="Customise sidebar" hint="Choose its sections and their order.">
+          <Button size="sm" icon="sliders" onClick={() => ui.set({ settings: "sidebar" })}>
+            Customise
+          </Button>
+        </Row>
         <Row label="Reduce motion" hint="Turn off sliding and fading. Dovli also follows your device setting.">
           <Switch label="Reduce motion" checked={s.reduceMotion} onCheckedChange={(v) => settings.set({ reduceMotion: v })} />
         </Row>

@@ -1,11 +1,11 @@
 import "@/lib/editorBridge";
-import { useEffect } from "react";
-import { displayTitle } from "@dovli/core";
+import { useEffect, useRef } from "react";
 import { Spinner, Toaster, TooltipProvider, cn } from "@dovli/ui";
 import { autoBackup } from "@/lib/backups";
 import { applySettings, useSettings } from "@/lib/settings";
-import { initStore, routeFromHash, store, useStore } from "@/lib/store";
+import { initStore, store, useStore } from "@/lib/store";
 import { startSync } from "@/lib/sync";
+import { routeLabel } from "@/lib/tabs";
 import { refreshUsage } from "@/lib/ai";
 import { ui, useUI } from "@/lib/ui";
 import { auth, initAuth, useAuth } from "@/lib/auth";
@@ -27,7 +27,9 @@ import { StyleGallery } from "@/features/page-styles/StyleGallery";
 import { TagView } from "@/features/tags/TagView";
 import { TemplatesView } from "@/features/templates/TemplatesView";
 import { TrashView } from "@/features/trash/TrashView";
+import { TabStrip } from "./TabStrip";
 import { useShortcuts } from "./useShortcuts";
+import { useTabScroll } from "./useTabScroll";
 
 /** Soft colour behind glass themes. Themes without glows draw nothing. */
 function Glows() {
@@ -46,6 +48,8 @@ export default function Workspace({ accountId }: { accountId?: string }) {
   const nav = useUI((s) => s.nav);
   const sidebarHidden = useSettings((s) => s.sidebarHidden);
   const assistantOpen = useUI((s) => s.assistant);
+  const main = useRef<HTMLElement>(null);
+  useTabScroll(main, ready);
 
   useEffect(() => {
     applySettings();
@@ -57,7 +61,7 @@ export default function Workspace({ accountId }: { accountId?: string }) {
 
   // Back/forward buttons and links like #p-abc123 inside pages.
   useEffect(() => {
-    const onHash = () => store.navigate(routeFromHash(store.get().pages), { replace: true });
+    const onHash = () => store.showFromAddress();
     window.addEventListener("popstate", onHash);
     window.addEventListener("hashchange", onHash);
     return () => {
@@ -89,11 +93,7 @@ export default function Workspace({ accountId }: { accountId?: string }) {
     if (ready) startSidebarFollow();
   }, [ready]);
 
-  const title = useStore((s) => {
-    const r = s.route;
-    if (r.name === "page") return s.pages[r.id] ? displayTitle(s.pages[r.id]) : "Page";
-    return r.name === "templates" ? "Templates" : r.name === "trash" ? "Trash" : r.name === "tag" ? `#${r.tag}` : "All pages";
-  });
+  const title = useStore((s) => routeLabel(s.route, s.pages).title);
   useEffect(() => {
     document.title = `${title} · Dovli`;
   }, [title]);
@@ -130,18 +130,18 @@ export default function Workspace({ accountId }: { accountId?: string }) {
             nav ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />
-        <main
-          id="main"
-          tabIndex={-1}
-          className="relative min-h-0 min-w-0 overflow-hidden rounded-shell shadow-shell surface-panel focus:outline-none max-[860px]:rounded-none"
-        >
-          {route.name === "home" && <Home />}
-          {route.name === "templates" && <TemplatesView />}
-          {route.name === "trash" && <TrashView />}
-          {route.name === "tag" && <TagView tag={route.tag} />}
-          {route.name === "page" && <PageView key={route.id} id={route.id} />}
-          <AssistantButton />
-        </main>
+        {/* The main column: the tabs, when there is more than one, over the screen they choose. */}
+        <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-shell shadow-shell surface-panel max-[860px]:rounded-none">
+          <TabStrip />
+          <main ref={main} id="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-hidden focus:outline-none">
+            {route.name === "home" && <Home />}
+            {route.name === "templates" && <TemplatesView />}
+            {route.name === "trash" && <TrashView />}
+            {route.name === "tag" && <TagView tag={route.tag} />}
+            {route.name === "page" && <PageView key={route.id} id={route.id} />}
+            <AssistantButton />
+          </main>
+        </div>
         <AssistantPanel />
       </div>
 

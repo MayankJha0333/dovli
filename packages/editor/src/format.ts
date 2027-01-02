@@ -4,7 +4,7 @@
 // (or the block with the cursor), so it does the obvious thing either way.
 
 import { TextSelection } from "prosemirror-state";
-import { inlineText } from "@dovli/core";
+import { inlineText, toHex } from "@dovli/core";
 import type { EditorBridge } from "./bridge";
 import type { DovliEditor } from "./schema";
 import type { FontId } from "./blocks/textStyles";
@@ -96,6 +96,7 @@ export interface FormatState {
   marks: Record<MarkId, boolean>;
   align: AlignId;
   color: string;
+  highlight: string;
   font: FontId;
   decoration: DecorationId | null;
   canIndent: boolean;
@@ -124,6 +125,7 @@ export function formatState(editor: DovliEditor): FormatState {
     marks: { bold: !!active.bold, italic: !!active.italic, strike: !!active.strike, code: !!active.code },
     align: (b?.props?.textAlignment as AlignId) ?? "left",
     color: (active.textColor as string) || b?.props?.textColor || "default",
+    highlight: (active.backgroundColor as string) || "default",
     font: ((active.font as FontId) || "system") as FontId,
     decoration: b?.type === "quote" ? "focus" : b?.props?.backgroundColor && b.props.backgroundColor !== "default" ? "box" : null,
     canIndent: safe(() => editor.canNestBlock()),
@@ -193,15 +195,29 @@ export function indent(editor: DovliEditor, dir: "in" | "out") {
   editor.focus();
 }
 
-export function setColor(editor: DovliEditor, color: string) {
+/** Colour the words themselves: the selected ones, or else every word in the block. */
+function styleText(editor: DovliEditor, style: "textColor" | "backgroundColor", value: string) {
+  const off = value === "default";
+  const put = () => (off ? editor.removeStyles({ [style]: "" } as any) : editor.addStyles({ [style]: value } as any));
   if (hasTextSelection(editor)) {
-    if (color === "default") editor.removeStyles({ textColor: "" } as any);
-    else editor.addStyles({ textColor: color } as any);
+    put();
     editor.focus();
     return;
   }
+  change(editor, (b) => (isText(b) ? { content: mapText(b.content, (s) => ({ ...s, [style]: off ? undefined : value })) } : null));
+  // On an empty line there are no words yet: colour what gets typed next.
+  const [first] = targetBlocks(editor);
+  if (first && isText(first) && !inlineText(first.content)) put();
+}
+
+/** A colour by name, or a picked "#rrggbb". */
+export function setColor(editor: DovliEditor, color: string) {
+  // A whole block takes a named colour as its own; a picked one can only be drawn on the words.
+  if (hasTextSelection(editor) || toHex(color)) return styleText(editor, "textColor", color);
   change(editor, (b) => (b.props && "textColor" in b.props ? { props: { textColor: color }, content: isText(b) ? mapText(b.content, (s) => ({ ...s, textColor: undefined })) : undefined } : null));
 }
+
+export const setHighlight = (editor: DovliEditor, color: string) => styleText(editor, "backgroundColor", color);
 
 export function setFont(editor: DovliEditor, font: FontId) {
   if (hasTextSelection(editor)) {

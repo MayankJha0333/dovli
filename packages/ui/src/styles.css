@@ -325,6 +325,14 @@
   --d-doc-serif: ui-serif, "Source Serif 4", Charter, "Iowan Old Style", Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji";
   --d-doc-mono: ui-monospace, "SF Mono", var(--d-font-mono), Menlo, Consolas, monospace;
   --d-doc-rounded: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  /* The other page fonts are free faces loaded with the app fonts; the names after each are what a
+     device shows when it can't load them. */
+  --d-doc-humanist: "Source Sans 3", Seravek, "Segoe UI", Roboto, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --d-doc-editorial: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --d-doc-slab: "Bitter", Rockwell, "Roboto Slab", Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --d-doc-geometric: "Jost", Futura, "Century Gothic", "Avenir Next", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --d-doc-condensed: "Oswald", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --d-doc-hand: "Kalam", "Segoe Print", "Bradley Hand", cursive, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
 .page-styled {

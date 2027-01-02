@@ -6,7 +6,7 @@ import type { LocalAIId, LocalAIReply, LocalAIRequest, LocalAIStatus } from "./l
 // few things a desktop window does differently from a tab.
 
 /** Commands from the desktop app's menu bar. */
-export type DesktopCommand = "new-page" | "new-board" | "search" | "settings" | "toggle-sidebar" | "assistant" | "sync-now" | "back" | "forward";
+export type DesktopCommand = "new-page" | "new-board" | "search" | "settings" | "toggle-sidebar" | "assistant" | "sync-now" | "back" | "forward" | "new-tab" | "close-tab" | "next-tab" | "previous-tab";
 
 export interface DesktopBridge {
   platform: "darwin" | "win32" | "linux";

@@ -3,7 +3,7 @@
 
 import { getStyle, styleVars, type PageStyle, type StyleVars } from "./pageStyles";
 
-export type PageFontId = "system" | "serif" | "mono" | "round";
+export type PageFontId = "system" | "serif" | "mono" | "round" | "humanist" | "editorial" | "slab" | "geometric" | "condensed" | "hand";
 export type DividerStyleId = "line" | "dots" | "wave";
 
 /** The Style panel's changes, as saved on the page (same shape as PageLook in @dovli/core). */
@@ -18,16 +18,37 @@ export interface LookInput {
 }
 
 
+export interface PageFontFace {
+  label: string;
+  /** Two letters that show the face off in the panel. */
+  sample: string;
+  /** The face, used for titles, headings and text set in it. */
+  family: string;
+  /** The page's body text, for faces that only suit titles. */
+  body?: string;
+  titleWeight: number;
+  /** Letter spacing for titles, when the theme's tight spacing doesn't suit the face. */
+  tracking?: string;
+  /** Evens out how big each face looks next to the system font. */
+  scale: number;
+}
+
 /**
- * Page fonts, as in Craft: System (SF Pro on Apple devices), Serif (New York where the browser
- * allows, else Source Serif 4), Mono and Round. The stacks live in @dovli/ui styles.css (--d-doc-*).
- * `scale` evens out how big each face looks next to the system font.
+ * Page fonts. System, Serif (New York where the browser allows, else Source Serif 4), Mono and Round
+ * are the device's own faces first, as in Craft. The rest are free (OFL) faces from FONT_STYLESHEET,
+ * with system faces behind them for when they can't load. The stacks live in @dovli/ui styles.css (--d-doc-*).
  */
-export const PAGE_FONTS: Record<PageFontId, { label: string; sample: string; family: string; titleWeight: number; scale: number }> = {
+export const PAGE_FONTS: Record<PageFontId, PageFontFace> = {
   system: { label: "System", sample: "Aa", family: "var(--d-doc-sans)", titleWeight: 700, scale: 1 },
   serif: { label: "Serif", sample: "Ss", family: "var(--d-doc-serif)", titleWeight: 700, scale: 1.04 },
   mono: { label: "Mono", sample: "00", family: "var(--d-doc-mono)", titleWeight: 600, scale: 0.92 },
   round: { label: "Round", sample: "Rr", family: "var(--d-doc-rounded)", titleWeight: 700, scale: 1 },
+  humanist: { label: "Humanist", sample: "Ag", family: "var(--d-doc-humanist)", titleWeight: 700, tracking: "-0.01em", scale: 1.05 },
+  editorial: { label: "Editorial", sample: "Qa", family: "var(--d-doc-editorial)", titleWeight: 600, tracking: "-0.01em", scale: 1.08 },
+  slab: { label: "Slab", sample: "Ef", family: "var(--d-doc-slab)", titleWeight: 700, tracking: "-0.005em", scale: 0.97 },
+  geometric: { label: "Geometric", sample: "Og", family: "var(--d-doc-geometric)", titleWeight: 600, tracking: "-0.005em", scale: 1.04 },
+  condensed: { label: "Narrow", sample: "Ab", family: "var(--d-doc-condensed)", body: "var(--d-doc-sans)", titleWeight: 600, tracking: "0.005em", scale: 1 },
+  hand: { label: "Hand", sample: "Hh", family: "var(--d-doc-hand)", titleWeight: 700, tracking: "0", scale: 1.04 },
 };
 
 export const DIVIDER_STYLES: { id: DividerStyleId; label: string }[] = [
@@ -41,6 +62,7 @@ export const PLAIN_BASE: PageStyle = {
   id: "custom",
   name: "Custom",
   tags: "",
+  group: "writing",
   backdrop: "#e9ebf1",
   paper: "#ffffff",
   ink: "#15171d",
@@ -93,10 +115,11 @@ export function resolveLook(styleId: string | null | undefined, look: LookInput 
   const font = l.font && PAGE_FONTS[l.font] ? l.font : null;
   if (font) {
     const f = PAGE_FONTS[font];
-    vars["--page-font"] = f.family;
+    vars["--page-font"] = f.body ?? f.family;
     vars["--title-font"] = f.family;
     vars["--title-style"] = "normal";
     vars["--title-weight"] = String(f.titleWeight);
+    if (f.tracking) vars["--d-display-tracking"] = f.tracking;
     vars["--page-scale"] = String(f.scale);
   }
   return { style, vars, customColors, divider: l.divider ?? "line", wide: !!l.wide, font };

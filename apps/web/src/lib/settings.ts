@@ -11,6 +11,7 @@ import {
   type ThemePreference,
 } from "@dovli/theme";
 
+import type { SidebarSection } from "./sidebarSections";
 import { SETTINGS_KEY, TEXT_SCALE, type TextSize } from "./themeBoot";
 
 export { SETTINGS_KEY, TEXT_SCALE, type TextSize };
@@ -21,6 +22,8 @@ export interface Settings {
   reduceMotion: boolean;
   /** Hide the sidebar on wide screens (⌘\\). It is a drawer on small screens either way. */
   sidebarHidden: boolean;
+  /** The sidebar's sections, as ordered and shown by hand. Absent until changed. */
+  sidebarSections?: SidebarSection[];
   spellcheck: boolean;
   /** The assistant's mode: "suggest" shows changes to approve first, "edit" makes them straight away. */
   assistantMode: "suggest" | "edit";

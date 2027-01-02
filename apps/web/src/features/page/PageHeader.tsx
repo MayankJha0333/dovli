@@ -4,6 +4,7 @@ import { COVER_PRESETS, coverPreset } from "@dovli/theme";
 import { Button, Input, PopoverContent, PopoverRoot, PopoverTrigger, Segmented, cn, toast } from "@dovli/ui";
 import { resolveFileUrl, saveFile } from "@/lib/files";
 import { store } from "@/lib/store";
+import { CoverPhotos } from "./CoverPhotos";
 import { defaultMark, hasOwnIcon, isEmoji } from "./PageIcon";
 
 export { PageIconGlyph, defaultMark, hasOwnIcon, isEmoji } from "./PageIcon";
@@ -101,6 +102,7 @@ export function useCoverSrc(cover: string | null | undefined) {
 export function CoverPicker({ page, trigger }: { page: Page; trigger: React.ReactElement }) {
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState("");
+  const [tab, setTab] = useState<"designs" | "photos">("designs");
   const input = useRef<HTMLInputElement>(null);
   const set = (cover: string | null) => {
     store.updatePage(page.id, { cover });
@@ -109,20 +111,35 @@ export function CoverPicker({ page, trigger }: { page: Page; trigger: React.Reac
   return (
     <PopoverRoot open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-[340px]" align="start">
-        <p className="label-text m-0 pb-2">Gradients</p>
-        <div className="grid grid-cols-4 gap-2">
-          {COVER_PRESETS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-label={c.name}
-              title={c.name}
-              onClick={() => set(`g:${c.id}`)}
-              className={cn("h-12 rounded-md shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] transition-transform hover:scale-[1.03]", page.cover === `g:${c.id}` && "ring-2 ring-[var(--d-accent)] ring-offset-2 ring-offset-[var(--d-raised)]")}
-              style={{ background: c.css }}
-            />
-          ))}
+      <PopoverContent className="max-h-[var(--radix-popover-content-available-height)] w-[340px] overflow-y-auto" align="start" collisionPadding={10}>
+        <Segmented
+          label="Cover kind"
+          value={tab}
+          onValueChange={setTab}
+          options={[
+            { value: "designs", label: "Designs" },
+            { value: "photos", label: "Photos" },
+          ]}
+        />
+        <div className="pt-3">
+          {tab === "photos" ? (
+            <CoverPhotos onPick={set} />
+          ) : (
+            <div className="grid grid-cols-4 gap-2">
+              {COVER_PRESETS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-label={c.name}
+                  aria-pressed={page.cover === `g:${c.id}`}
+                  title={c.name}
+                  onClick={() => set(`g:${c.id}`)}
+                  className={cn("h-12 rounded-md shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] transition-transform hover:scale-[1.03]", page.cover === `g:${c.id}` && "ring-2 ring-[var(--d-accent)] ring-offset-2 ring-offset-[var(--d-raised)]")}
+                  style={{ background: c.css }}
+                />
+              ))}
+            </div>
+          )}
         </div>
         <p className="label-text m-0 pb-2 pt-4">Your own picture</p>
         <input

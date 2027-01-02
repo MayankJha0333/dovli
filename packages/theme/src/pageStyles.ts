@@ -1,13 +1,20 @@
 // Page styles: a backdrop behind the page, plus paper, ink, accent and title font.
 // All artwork is drawn with CSS gradients and tiny inline SVGs, so styles cost no downloads.
 
-export type TitleFont = "serif" | "italic" | "sans" | "mono" | "display";
+import { svg } from "./art";
+import { MORE_STYLES } from "./moreStyles";
+
+export type TitleFont = "serif" | "italic" | "sans" | "mono" | "display" | "humanist" | "editorial" | "slab" | "geometric" | "condensed" | "hand";
+
+/** How the gallery sorts styles. Dark styles are also found under "Dark". */
+export type StyleGroup = "writing" | "work" | "nature" | "colour";
 
 export interface PageStyle {
   id: string;
   name: string;
   /** Words people might search for. */
   tags: string;
+  group: StyleGroup;
   backdrop: string;
   paper: string;
   ink: string;
@@ -16,11 +23,6 @@ export interface PageStyle {
   /** True when the paper is dark, so the editor switches to its dark theme. */
   dark?: boolean;
 }
-
-const svg = (body: string, w: number, h: number, extra = "") =>
-  `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}' ${extra}>${body}</svg>`,
-  )}")`;
 
 /** A simple five-petal flower, used by Marigold. */
 function flower(cx: number, cy: number, r: number, petal: string, heart: string) {
@@ -175,10 +177,12 @@ const folds = (() => {
 /** The style a new document page starts in. Pages with no style (picked as "None") stay that way. */
 export const DEFAULT_PAGE_STYLE = "paper";
 
-export const PAGE_STYLES: PageStyle[] = [
+/** The first set. A clipped web page picks its style from these (see webPageStyle.ts). */
+export const CLASSIC_STYLES: PageStyle[] = [
   {
     id: "paper",
     name: "Paper & Ink",
+    group: "writing",
     tags: "minimal neutral grey grain classic",
     backdrop: `${grain}, linear-gradient(180deg, #ecebe7, #e2e0da)`,
     paper: "#fbfaf7",
@@ -189,6 +193,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "cobalt",
     name: "Cobalt Night",
+    group: "colour",
     tags: "blue stars sky night dark",
     backdrop: `${stars}, radial-gradient(circle at 78% 18%, rgba(140, 160, 255, 0.45), transparent 42%), linear-gradient(165deg, #2a3a8f, #141c52 60%, #0b1036)`,
     paper: "#f7f4ec",
@@ -199,6 +204,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "starlight",
     name: "Starlight",
+    group: "colour",
     tags: "purple violet stars night calm craft study notes",
     backdrop: `${dust}, radial-gradient(ellipse at 18% 0%, rgba(176, 160, 255, 0.5), transparent 52%), radial-gradient(ellipse at 90% 85%, rgba(205, 180, 255, 0.4), transparent 50%), linear-gradient(172deg, #262a6e 0%, #4c45a8 48%, #8378d2 100%)`,
     paper: "#ffffff",
@@ -209,6 +215,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "monsoon",
     name: "Monsoon",
+    group: "nature",
     tags: "green teal rain calm water",
     backdrop: `${rain}, linear-gradient(165deg, #2f5d62, #5e8b7e 58%, #a7c4bc)`,
     paper: "#f3f7f5",
@@ -219,6 +226,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "marigold",
     name: "Marigold",
+    group: "colour",
     tags: "orange yellow flowers warm festive",
     backdrop: `${petals}, linear-gradient(160deg, #f7b733, #ec7a1c)`,
     paper: "#fff8ec",
@@ -229,6 +237,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "sage",
     name: "Sage Garden",
+    group: "nature",
     tags: "green leaves nature soft plant",
     backdrop: `${leaves}, linear-gradient(170deg, #d7e2cf, #bccbb0)`,
     paper: "#f8f9f3",
@@ -239,6 +248,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "blueprint",
     name: "Blueprint",
+    group: "work",
     tags: "grid blue technical engineering plan",
     backdrop:
       "linear-gradient(rgba(255,255,255,.22) 1px, transparent 1px) 0 0 / 120px 120px, linear-gradient(90deg, rgba(255,255,255,.22) 1px, transparent 1px) 0 0 / 120px 120px, linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px) 0 0 / 24px 24px, #1f4e8c",
@@ -250,6 +260,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "dusk",
     name: "Dusk",
+    group: "nature",
     tags: "pink purple sunset evening hills",
     backdrop: `${hills} bottom / 100% 40% no-repeat, radial-gradient(circle at 70% 34%, #ffe3b0 0 7%, transparent 7.5%), radial-gradient(circle at 70% 34%, rgba(255, 196, 150, 0.7), transparent 38%), linear-gradient(180deg, #f6b19c, #c67fb5 55%, #6a64b0)`,
     paper: "#fff7f3",
@@ -260,6 +271,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "sunrise",
     name: "Morning Sky",
+    group: "nature",
     tags: "blue light sky clouds fresh",
     backdrop:
       "radial-gradient(ellipse 22% 9% at 24% 28%, rgba(255,255,255,.9), transparent 70%), radial-gradient(ellipse 30% 10% at 30% 31%, rgba(255,255,255,.7), transparent 70%), radial-gradient(ellipse 26% 8% at 78% 64%, rgba(255,255,255,.85), transparent 70%), linear-gradient(180deg, #a9d3f2, #dcebf5 60%, #f7ead9)",
@@ -271,6 +283,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "inkwash",
     name: "Ink Wash",
+    group: "writing",
     tags: "grey black watercolor calm monochrome",
     backdrop:
       "radial-gradient(ellipse at 18% 22%, rgba(40,40,40,.28), transparent 38%), radial-gradient(ellipse at 82% 70%, rgba(40,40,40,.22), transparent 42%), radial-gradient(ellipse at 60% 20%, rgba(90,90,90,.16), transparent 30%), #ecebe8",
@@ -282,6 +295,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "linen",
     name: "Linen",
+    group: "writing",
     tags: "beige brown warm fabric book",
     backdrop:
       "repeating-linear-gradient(0deg, rgba(120,90,50,.07) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(120,90,50,.06) 0 1px, transparent 1px 5px), linear-gradient(170deg, #e9dfcd, #d9cab0)",
@@ -293,6 +307,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "halftone",
     name: "Halftone",
+    group: "colour",
     tags: "yellow pink dots bold playful print",
     backdrop:
       "radial-gradient(circle at 80% 22%, #ff5d8f 0 13%, transparent 13.5%), radial-gradient(#ef3f73 1.7px, transparent 2px) 0 0 / 12px 12px, #ffd84d",
@@ -304,6 +319,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "terrazzo",
     name: "Terrazzo",
+    group: "colour",
     tags: "speckle stone colourful warm cream",
     backdrop: `${speckles}, #efe7dc`,
     paper: "#fffdf9",
@@ -314,6 +330,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "lagoon",
     name: "Lagoon",
+    group: "nature",
     tags: "turquoise teal water sea blue calm",
     backdrop: `${ripples}, radial-gradient(ellipse at 30% 20%, #5fd3c9, transparent 55%), linear-gradient(170deg, #1aa6a6, #0b5d6b)`,
     paper: "#f4fbfb",
@@ -324,6 +341,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "blossom",
     name: "Cherry Blossom",
+    group: "nature",
     tags: "pink flowers sakura spring soft japan",
     backdrop: `${blossoms}, linear-gradient(170deg, #fde4ec, #f7c6d6 60%, #eab0c6)`,
     paper: "#fffafb",
@@ -334,6 +352,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "dunes",
     name: "Desert Dunes",
+    group: "nature",
     tags: "sand orange warm desert sun travel",
     backdrop: `${dunes} bottom / 100% 46% no-repeat, radial-gradient(circle at 26% 30%, #fff1c9 0 6%, transparent 6.5%), radial-gradient(circle at 26% 30%, rgba(255, 214, 150, 0.6), transparent 36%), linear-gradient(180deg, #f9d9a8, #f3b27a 60%, #e48f5c)`,
     paper: "#fffaf2",
@@ -344,6 +363,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "evergreen",
     name: "Evergreen",
+    group: "nature",
     tags: "green forest pine trees nature mist calm",
     backdrop: `${pines} bottom / 100% 40% no-repeat, radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.65), transparent 60%), linear-gradient(180deg, #e3ece4, #bfd3c4 60%, #93b39f)`,
     paper: "#f8fbf7",
@@ -354,6 +374,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "notebook",
     name: "Notebook",
+    group: "writing",
     tags: "yellow lined paper school notes study legal pad",
     backdrop:
       "linear-gradient(90deg, transparent 0 56px, rgba(214, 72, 72, 0.5) 56px 58px, transparent 58px), repeating-linear-gradient(180deg, transparent 0 27px, rgba(70, 120, 190, 0.3) 27px 28px), #fdf3c8",
@@ -365,6 +386,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "cafe",
     name: "Café",
+    group: "writing",
     tags: "coffee brown warm beans cozy latte",
     backdrop: `${beans}, linear-gradient(170deg, #caa27c, #9c6b47)`,
     paper: "#fffaf3",
@@ -375,6 +397,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "origami",
     name: "Origami",
+    group: "colour",
     tags: "folded paper triangles pastel blue purple pink geometric",
     backdrop: `${folds} center / cover no-repeat, #e9ecff`,
     paper: "#ffffff",
@@ -385,6 +408,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "graphite",
     name: "Graphite",
+    group: "work",
     tags: "dark grey charcoal code focus mono",
     backdrop:
       "repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 2px, transparent 2px 10px), linear-gradient(180deg, #2a2b30, #1a1b1f)",
@@ -397,6 +421,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "midnight",
     name: "Midnight",
+    group: "colour",
     tags: "dark black aurora night focus",
     backdrop:
       "radial-gradient(ellipse at 20% 10%, rgba(64, 210, 170, 0.35), transparent 45%), radial-gradient(ellipse at 85% 30%, rgba(140, 90, 230, 0.35), transparent 45%), linear-gradient(180deg, #0b0d14, #05060a)",
@@ -409,6 +434,7 @@ export const PAGE_STYLES: PageStyle[] = [
   {
     id: "synthwave",
     name: "Synthwave",
+    group: "colour",
     tags: "dark neon retro pink purple sun grid 80s",
     backdrop: `${synthSun} center bottom / cover no-repeat, linear-gradient(180deg, #120a2e, #3a1466 62%, #2a1150)`,
     paper: "#1c1433",
@@ -419,6 +445,27 @@ export const PAGE_STYLES: PageStyle[] = [
   },
 ];
 
+export const PAGE_STYLES: PageStyle[] = [...CLASSIC_STYLES, ...MORE_STYLES];
+
+export type StyleFilter = "all" | StyleGroup | "dark";
+
+export const STYLE_FILTERS: { id: StyleFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "writing", label: "Writing" },
+  { id: "work", label: "Work" },
+  { id: "nature", label: "Nature" },
+  { id: "colour", label: "Colour" },
+  { id: "dark", label: "Dark" },
+];
+
+/** The styles in a group whose name or tags hold the search words. */
+export function findStyles(search: string, filter: StyleFilter = "all"): PageStyle[] {
+  const term = search.trim().toLowerCase();
+  return PAGE_STYLES.filter(
+    (s) => (filter === "all" || (filter === "dark" ? !!s.dark : s.group === filter)) && (!term || `${s.name} ${s.tags}`.toLowerCase().includes(term)),
+  );
+}
+
 export function getStyle(id: string | undefined | null): PageStyle | null {
   if (!id) return null;
   return PAGE_STYLES.find((s) => s.id === id) ?? null;
@@ -427,12 +474,18 @@ export function getStyle(id: string | undefined | null): PageStyle | null {
 const SERIF = "var(--d-doc-serif)";
 
 /** Title fonts. Sans and mono follow the app theme's own faces. */
-const FONTS: Record<TitleFont, { family: string; style: string; weight: number }> = {
+const FONTS: Record<TitleFont, { family: string; style: string; weight: number; tracking?: string }> = {
   serif: { family: SERIF, style: "normal", weight: 700 },
   italic: { family: SERIF, style: "italic", weight: 500 },
   sans: { family: "var(--d-font-sans)", style: "normal", weight: 700 },
   mono: { family: "var(--d-font-mono)", style: "normal", weight: 500 },
   display: { family: "var(--d-font-display)", style: "normal", weight: 800 },
+  humanist: { family: "var(--d-doc-humanist)", style: "normal", weight: 700, tracking: "-0.01em" },
+  editorial: { family: "var(--d-doc-editorial)", style: "normal", weight: 600, tracking: "-0.01em" },
+  slab: { family: "var(--d-doc-slab)", style: "normal", weight: 700, tracking: "-0.005em" },
+  geometric: { family: "var(--d-doc-geometric)", style: "normal", weight: 600, tracking: "-0.005em" },
+  condensed: { family: "var(--d-doc-condensed)", style: "normal", weight: 600, tracking: "0.005em" },
+  hand: { family: "var(--d-doc-hand)", style: "normal", weight: 700, tracking: "0" },
 };
 
 /** CSS custom properties that dress a page (or a preview of one) in a style, as a plain object for React's style prop. */
@@ -448,6 +501,7 @@ export function styleVars(s: PageStyle): StyleVars {
     "--title-font": f.family,
     "--title-style": f.style,
     "--title-weight": String(f.weight),
+    ...(f.tracking ? { "--d-display-tracking": f.tracking } : {}),
     colorScheme: s.dark ? "dark" : "light",
   };
 }

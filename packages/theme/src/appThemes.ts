@@ -376,8 +376,8 @@ export function resolveTheme(pref: ThemePreference | null | undefined, deviceDar
   return isThemePreference(pref) ? pref : DEFAULT_THEME;
 }
 
-/** Google Fonts used by the themes and page styles, in one stylesheet. Files load only when used. */
-/** Only two fonts are downloaded, as stand-ins where the system has no match (Chrome and others
- *  can't reach Apple's New York or SF Rounded): Source Serif 4 for Serif, Nunito for Round. */
+/** Google Fonts used by the themes, page fonts and page styles, in one stylesheet. Files load only
+ *  when used. Source Serif 4 and Nunito stand in where the system has no match for Serif and Round
+ *  (Chrome and others can't reach Apple's New York or SF Rounded); the rest are page fonts. */
 export const FONT_STYLESHEET =
-  "https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&family=Nunito:wght@400;500;600;700;800&display=swap";
+  "https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&family=Nunito:wght@400;500;600;700;800&family=Source+Sans+3:ital,wght@0,400..700;1,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Bitter:ital,wght@0,400..700;1,400..700&family=Jost:ital,wght@0,400..700;1,400..700&family=Oswald:wght@400..700&family=Kalam:wght@400;700&display=swap";

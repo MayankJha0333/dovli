@@ -7,11 +7,12 @@ import type { Painter } from "@/lib/tutor";
 import { boardText } from "@/lib/tutorCore";
 import { FONT, estimate, layoutSection, nextOrigin, type Measure } from "@/lib/tutorLayout";
 
-const FAMILY: Record<number, string> = { [FONT.hand]: "Excalifont", [FONT.sans]: "Nunito" };
+// 2 is the plain font that diagrams drawn from Mermaid use.
+const FAMILY: Record<number, string> = { [FONT.hand]: "Excalifont", [FONT.sans]: "Nunito", 2: "Helvetica" };
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Measure text with the board's own fonts, so lines break where the board will break them. */
-async function realMeasure(): Promise<Measure> {
+export async function realMeasure(): Promise<Measure> {
   try {
     await Promise.race([
       Promise.all(Object.values(FAMILY).map((f) => document.fonts.load(`20px ${f}`))),
@@ -19,7 +20,7 @@ async function realMeasure(): Promise<Measure> {
     ]);
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx) return estimate;
-    const ready = (f: string) => document.fonts.check(`20px ${f}`);
+    const ready = (f?: string) => !!f && document.fonts.check(`20px ${f}`);
     return (text, size, font) => {
       if (!ready(FAMILY[font])) return estimate(text, size, font);
       ctx.font = `${size}px ${FAMILY[font]}`;
@@ -156,6 +157,23 @@ export function makePainter(api: any): Painter {
     },
 
     boardText: () => boardText(api.getSceneElements()),
+    elements: () => held ?? api.getSceneElementsIncludingDeleted(),
+    write(elements, files, show) {
+      const have = api.getFiles() ?? {};
+      const add = Object.values(files).filter((f: any) => f?.id && !have[f.id]);
+      if (add.length) api.addFiles(add);
+      // Part-way through playing an answer: the change shows when play ends.
+      if (held) return void (held = elements);
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      const made = elements.filter((e) => show.includes(e.id) && !e.isDeleted);
+      if (!made.length) return;
+      // A change in plain sight leaves the view where it is.
+      const box = boundsOf(made);
+      const { scrollX, scrollY, zoom, width, height } = api.getAppState();
+      const [left, top] = [(box.x + scrollX) * zoom.value, (box.y + scrollY) * zoom.value];
+      const seen = left >= 0 && top >= 60 && left + box.width * zoom.value <= width && top + box.height * zoom.value <= height - 60;
+      if (!seen) void glide(api, box, reducedMotion());
+    },
 
     async paint(section, { lessonId, part, x, signal }) {
       const origin = nextOrigin(api.getSceneElements(), x);

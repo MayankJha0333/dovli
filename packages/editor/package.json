@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./page-editor": "./src/PageEditor.tsx",
     "./convert": "./src/convert.ts",
+    "./excalidraw-kit": "./src/excalidrawKit.ts",
     "./editor.css": "./src/editor.css"
   },
   "scripts": {

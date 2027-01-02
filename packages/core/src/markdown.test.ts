@@ -25,6 +25,15 @@ describe("Markdown → blocks", () => {
     for (const { block } of flattenBlocks(b)) expect(block.id).toMatch(/^b\d+$/);
   });
 
+  it("reads an address with brackets in it to its end", () => {
+    const wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
+    const link = (href: string) => ({ type: "link", href, content: [{ type: "text", text: "a", styles: {} }] });
+    const text = (t: string) => ({ type: "text", text: t, styles: {} });
+    expect(markdownToInline(`[a](${wiki}), ([a](${wiki}#b)) and ([a](https://a.test/c)).`)).toEqual([link(wiki), text(", ("), link(`${wiki}#b`), text(") and ("), link("https://a.test/c"), text(").")]);
+    expect(markdownToInline("[a](https://a.test/(b) c)")).toEqual([link("https://a.test/(b"), text(" c)")]);
+    expect(markdownToBlocks(`![a](${wiki}.jpg)`, ids)).toMatchObject([{ type: "image", props: { url: `${wiki}.jpg`, caption: "a" } }]);
+  });
+
   it("reads code, quotes, dividers, tables, pictures, callouts and captions", () => {
     const md = ["```ts", "const a = 1;", "  indented()", "```", "> wise words", "> second line", "---", "| A | B |", "| --- | --- |", "| 1 | 2 \\| 3 |", "![A cat](https://x.test/cat.png)", '<callout tone="tip" emoji="💡">Try it</callout>', "> [!WARNING] Careful", "<small>fine print</small>"].join("\n");
     const b = markdownToBlocks(md, ids);

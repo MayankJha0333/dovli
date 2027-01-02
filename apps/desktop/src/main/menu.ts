@@ -39,16 +39,21 @@ export function menuTemplate(platform: NodeJS.Platform, actions: MenuActions): M
     ],
   };
 
+  // ⌘W is Close Tab's, so the window itself takes Shift.
+  const closeWindow: MenuItemConstructorOptions = { role: "close", label: "Close Window", accelerator: "CmdOrCtrl+Shift+W" };
+
   const file: MenuItemConstructorOptions = {
     label: "File",
     submenu: [
       cmd("New Page", "new-page", "CmdOrCtrl+N"),
       cmd("New Whiteboard", "new-board", "CmdOrCtrl+Shift+N"),
+      cmd("New Tab", "new-tab", "CmdOrCtrl+T"),
       { type: "separator" },
       cmd("Search…", "search", "CmdOrCtrl+K"),
       cmd("Sync Now", "sync-now"),
       { type: "separator" },
-      ...(mac ? [{ role: "close" } as const] : [cmd("Settings…", "settings"), { type: "separator" } as const, { role: "quit" } as const]),
+      cmd("Close Tab", "close-tab", "CmdOrCtrl+W"),
+      ...(mac ? [closeWindow] : [cmd("Settings…", "settings"), { type: "separator" } as const, { role: "quit" } as const]),
     ],
   };
 
@@ -93,9 +98,12 @@ export function menuTemplate(platform: NodeJS.Platform, actions: MenuActions): M
     ],
   };
 
+  const tabs = [cmd("Show Next Tab", "next-tab", "Ctrl+Tab"), cmd("Show Previous Tab", "previous-tab", "Ctrl+Shift+Tab")];
   const window: MenuItemConstructorOptions = {
     label: "Window",
-    submenu: mac ? [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "front" }] : [{ role: "minimize" }, { role: "close" }],
+    submenu: mac
+      ? [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, ...tabs, { type: "separator" }, { role: "front" }]
+      : [{ role: "minimize" }, ...tabs, closeWindow],
   };
 
   const help: MenuItemConstructorOptions = {

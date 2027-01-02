@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
-import { ancestors, displayTitle, isLikelyUrl, normalizeUrl, recentPages, searchPages, tagIndex, templates } from "@dovli/core";
+import { ancestors, displayTitle, favoritePages, isLikelyUrl, normalizeUrl, recentPages, searchPages, tagIndex, templates } from "@dovli/core";
 import { APP_THEMES } from "@dovli/theme";
 import { Icon, Kbd, cn, modKey, type IconName } from "@dovli/ui";
 import { settings } from "@/lib/settings";
+import { useSharedWithMe } from "@/lib/share";
 import { store, useStore } from "@/lib/store";
 import { requestTitleFocus, ui, useUI } from "@/lib/ui";
 import { exportWorkspace } from "@/lib/transfer";
@@ -33,6 +34,7 @@ export function CommandPalette() {
   const pages = useStore((s) => s.pages);
   const [q, setQ] = useState("");
   const use = useFromTemplate();
+  const shared = useSharedWithMe();
   const mod = modKey();
 
   const close = () => {
@@ -55,9 +57,12 @@ export function CommandPalette() {
     { id: "board", icon: "board", title: "New whiteboard", keywords: "create canvas draw board", run: () => newPage("board") },
     { id: "home", icon: "home", title: "Go to Home", keywords: "home start", run: () => store.navigate({ name: "home" }) },
     { id: "templates", icon: "templates", title: "Browse templates", keywords: "templates", run: () => store.navigate({ name: "templates" }) },
+    { id: "new-tab", icon: "plus", title: "Open a new tab", keywords: "tab tabs new open", run: () => store.openTab({ name: "home" }) },
+    ...(store.get().tabs.list.length > 1 ? [{ id: "close-tab", icon: "close" as const, title: "Close this tab", keywords: "tab tabs close", run: () => void store.closeTab() }] : []),
     { id: "link", icon: "link", title: "Notes from a link", keywords: "web website url article clip save read summarise summarize notes link", run: () => ui.set({ linkNotes: { parentId: null } }) },
     { id: "trash", icon: "trash", title: "Open trash", keywords: "trash deleted restore bin", run: () => store.navigate({ name: "trash" }) },
     { id: "settings", icon: "settings", title: "Settings", keywords: "settings preferences options", shortcut: `${mod},`, run: () => ui.set({ settings: "appearance" }) },
+    { id: "customise-sidebar", icon: "sliders", title: "Customise sidebar", keywords: "sidebar sections hide show reorder customize", run: () => ui.set({ settings: "sidebar" }) },
     { id: "account", icon: "user", title: "Account and sign in", keywords: "account sign in login sync google apple email", run: () => ui.set({ settings: "account" }) },
     { id: "import", icon: "importIcon", title: "Import from Notion, Evernote, Confluence…", keywords: "import notion evernote enex confluence craft onenote word docx markdown html zip upload", run: () => ui.set({ settings: "data" }) },
     { id: "export", icon: "download", title: "Export everything", keywords: "export download backup zip markdown html", run: () => void exportWorkspace() },
@@ -149,6 +154,29 @@ export function CommandPalette() {
                 </Command.Group>
               )}
 
+              {term && "favourites".includes(term) && favoritePages(pages).length > 0 && (
+                <Command.Group heading="Favourites" className={group}>
+                  {favoritePages(pages).map((p) => (
+                    <Row key={p.id} value={`fav-${p.id}`} mark={p.mark} title={displayTitle(p)} onSelect={run(() => store.navigate({ name: "page", id: p.id }))} />
+                  ))}
+                </Command.Group>
+              )}
+
+              {term && "shared with me".includes(term) && shared.length > 0 && (
+                <Command.Group heading="Shared with me" className={group}>
+                  {shared.map((x) => (
+                    <Row
+                      key={`${x.workspaceId}/${x.pageId}`}
+                      value={`shared-${x.workspaceId}/${x.pageId}`}
+                      mark={x.mark || "¶"}
+                      title={x.title}
+                      hint={`Shared by ${x.sharedByName}`}
+                      onSelect={run(() => location.assign(`/p/${encodeURIComponent(x.workspaceId)}/${encodeURIComponent(x.pageId)}`))}
+                    />
+                  ))}
+                </Command.Group>
+              )}
+
               {commands.filter((c) => matches(`${c.title} ${c.keywords}`)).length > 0 && (
                 <Command.Group heading="Commands" className={group}>
                   {commands
@@ -179,10 +207,10 @@ export function CommandPalette() {
                 </Command.Group>
               )}
 
-              {term && tags.filter((t) => matches(`#${t.tag} tag`)).length > 0 && (
+              {term && tags.filter((t) => matches(`#${t.tag} tags`)).length > 0 && (
                 <Command.Group heading="Tags" className={group}>
                   {tags
-                    .filter((t) => matches(`#${t.tag} tag`))
+                    .filter((t) => matches(`#${t.tag} tags`))
                     .slice(0, 6)
                     .map((t) => (
                       <Row key={t.tag} value={`tag-${t.tag}`} icon="hash" title={t.tag} hint={`${t.pages.length} page${t.pages.length > 1 ? "s" : ""}`} onSelect={run(() => store.navigate({ name: "tag", tag: t.tag }))} />

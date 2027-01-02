@@ -65,6 +65,9 @@ export function setAccountStorage(accountId: string) {
   account = accountId;
 }
 
+/** The account this page's storage belongs to, if any. */
+export const storageAccount = () => account;
+
 /** True when pages are kept per account (the sign-in gate is on). */
 export const perAccountStorage = () => account !== null;
 

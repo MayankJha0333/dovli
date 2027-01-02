@@ -1,4 +1,5 @@
 import type { Page } from "./types";
+import { cellText } from "./table";
 
 // Small, pure helpers for reading the page tree. No React, no browser APIs.
 
@@ -12,6 +13,13 @@ export const isTrashed = (p: Page | undefined | null) => !!p?.deletedAt;
 export function livePages(pages: Record<string, Page>): Page[] {
   return Object.values(pages).filter((p) => !p.deletedAt);
 }
+
+/**
+ * What a record holds under a key, and nothing it only inherits: a page, shape or font can be called
+ * "constructor", and every JavaScript object already answers to that. Use it for any key a person, a
+ * page or an AI wrote.
+ */
+export const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
 
 /** Children of a page in order. Pages in the trash are left out unless asked for. */
 export function childrenOf(
@@ -103,7 +111,9 @@ function dataTableText(raw: unknown): string {
     const data = typeof raw === "string" ? JSON.parse(raw) : raw;
     const cols: any[] = data?.columns ?? [];
     const rows: any[] = data?.rows ?? [];
-    return [cols.map((c) => c.name).join(" "), ...rows.map((r) => cols.map((c) => r.cells?.[c.id] ?? "").join(" "))].join("\n");
+    // A choice cell holds an id: it's the choice's name that gets searched.
+    const word = (c: any, v: unknown) => (c.type === "select" ? cellText(c, v) : (v ?? ""));
+    return [cols.map((c) => c.name).join(" "), ...rows.map((r) => cols.map((c) => word(c, r.cells?.[c.id])).join(" "))].join("\n");
   } catch {
     return "";
   }

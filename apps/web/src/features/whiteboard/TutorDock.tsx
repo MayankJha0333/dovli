@@ -16,6 +16,7 @@ import { settings, useSettings } from "@/lib/settings";
 import { tutor, useTutor, type TutorState } from "@/lib/tutor";
 import { useSpeaking, voice } from "@/lib/voice";
 import { assistant } from "@/lib/assistant";
+import { askBoard } from "@/lib/boardActions";
 import { ui, useUI } from "@/lib/ui";
 import { Mascot, type Mood } from "./Mascot";
 import "./tutor.css";
@@ -108,6 +109,9 @@ function Progress({ total, done, working }: { total: number; done: number; worki
   );
 }
 
+/** Ask from the bubble. Something to do rather than explain is the assistant's, in its own panel. */
+const ask = (pageId: string, text: string) => askBoard(pageId, text, (who) => assistant.toggle(who === "assistant"));
+
 function Bubble({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("tutor-bubble tutor-ring tutor-rise relative min-w-0 flex-1 rounded-[20px] p-4 surface-raised max-[520px]:before:hidden", className)}>{children}</div>;
 }
@@ -126,7 +130,7 @@ function Ask({ pageId }: { pageId: string }) {
   const ready = !ai.loaded || ai.available;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (topic.trim() && ready) tutor.start(pageId, topic);
+    if (topic.trim() && ready) ask(pageId, topic);
   };
 
   return (
@@ -217,14 +221,14 @@ function Lesson({ pageId, state }: { pageId: string; state: TutorState }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!question.trim()) return;
-    tutor.doubt(pageId, question);
+    ask(pageId, question);
     setQuestion("");
   };
 
   return (
     <Bubble>
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-[0.06em] text-accent">{finished ? `All drawn · ${lesson!.plan.title}` : state.label}</span>
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-accent">{finished ? `All drawn · ${lesson!.plan.title}` : state.label}</span>
         {total > 1 && <Progress total={total} done={done} working={!!busy && (state.label.startsWith("Step") || state.label.startsWith("Answer"))} />}
         <span className="-my-1 -mr-1.5 flex items-center">
           <VoiceToggle />
@@ -367,8 +371,8 @@ function Player({ pageId, state }: { pageId: string; state: TutorState }) {
   return (
     <Bubble>
       <div className="flex items-center gap-2">
-        <span className="flex h-5 flex-none items-center gap-1 rounded-full bg-accent px-2 text-2xs font-bold uppercase tracking-[0.06em] text-accent-ink">Playing</span>
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-[0.06em] text-accent">{state.label}</span>
+        <span className="flex h-5 flex-none items-center gap-1 rounded-full bg-accent-soft px-2 text-2xs font-semibold text-accent">Playing</span>
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-accent">{state.label}</span>
         <span className="flex-none text-xs tabular-nums text-ink-3">
           {at + 1} / {total}
         </span>

@@ -3,8 +3,8 @@
 // quotes, callouts, code blocks, tables, pictures, flowcharts (as pictures) and dividers. Blocks
 // Word has no match for (videos, files) become a short line saying what was there.
 
-import type { Page } from "@dovli/core";
-import { displayTitle, fileIdFromUrl } from "@dovli/core";
+import type { Page, TableColumn } from "@dovli/core";
+import { cellText, displayTitle, fileIdFromUrl, readableOnWhite, tintOnWhite, toHex } from "@dovli/core";
 import { getFile } from "./files";
 import { svgToPng } from "./raster";
 import { store } from "./store";
@@ -35,8 +35,13 @@ function runs(d: Docx, content: any, extra: Record<string, unknown> = {}): any[]
       if (s.underline) look.underline = {};
       if (s.strike) look.strike = true;
       if (s.code) look.font = "Consolas";
-      if (COLOURS[s.textColor]) look.color = COLOURS[s.textColor];
-      if (HIGHLIGHT[s.backgroundColor]) look.highlight = HIGHLIGHT[s.backgroundColor];
+      const picked = toHex(s.textColor);
+      const wash = toHex(s.backgroundColor);
+      if (picked) look.color = readableOnWhite(picked).slice(1);
+      else if (COLOURS[s.textColor]) look.color = COLOURS[s.textColor];
+      // Word's highlighter has a fixed set of colours: a picked one goes behind the text as shading.
+      if (wash) look.shading = { type: d.ShadingType.CLEAR, fill: tintOnWhite(wash, 0.3).slice(1), color: "auto" };
+      else if (HIGHLIGHT[s.backgroundColor]) look.highlight = HIGHLIGHT[s.backgroundColor];
       out.push(new d.TextRun({ text: c.text ?? "", ...look, ...extra }));
     } else if (c?.type === "pageLink") {
       out.push(new d.TextRun({ text: pageTitle(c.props?.pageId, c.props?.title), ...extra }));
@@ -94,14 +99,14 @@ async function flowchartPicture(d: Docx, scene: string): Promise<any | null> {
 function dataTable(d: Docx, raw: string): any | null {
   try {
     const t = JSON.parse(raw);
-    const columns: { id: string; name: string; type: string }[] = t.columns ?? [];
+    const columns: TableColumn[] = t.columns ?? [];
     if (!columns.length) return null;
-    const show = (type: string, v: unknown) => (type === "checkbox" ? (v ? "☑" : "☐") : Array.isArray(v) ? v.join(", ") : String(v ?? ""));
+    const show = (c: TableColumn, v: unknown) => (c.type === "checkbox" ? (v ? "☑" : "☐") : Array.isArray(v) ? v.join(", ") : cellText(c, v));
     const row = (cells: string[], head: boolean) =>
       new d.TableRow({ tableHeader: head, children: cells.map((text) => new d.TableCell({ children: [new d.Paragraph({ children: [new d.TextRun({ text, ...(head ? { bold: true } : {}) })] })] })) });
     return new d.Table({
       width: { size: 100, type: d.WidthType.PERCENTAGE },
-      rows: [row(columns.map((c) => c.name), true), ...(t.rows ?? []).map((r: any) => row(columns.map((c) => show(c.type, r.cells?.[c.id])), false))],
+      rows: [row(columns.map((c) => c.name), true), ...(t.rows ?? []).map((r: any) => row(columns.map((c) => show(c, r.cells?.[c.id])), false))],
     });
   } catch {
     return null;

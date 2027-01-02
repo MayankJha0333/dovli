@@ -198,6 +198,12 @@
 .dovli-editor [data-font="mono"] { font-family: var(--d-doc-mono); font-size: 0.92em; }
 .dovli-editor [data-font="round"] { font-family: var(--d-doc-rounded); }
 .dovli-editor [data-font="system"] { font-family: var(--d-doc-sans); }
+.dovli-editor [data-font="humanist"] { font-family: var(--d-doc-humanist); font-size: 1.05em; }
+.dovli-editor [data-font="editorial"] { font-family: var(--d-doc-editorial); font-size: 1.08em; }
+.dovli-editor [data-font="slab"] { font-family: var(--d-doc-slab); font-size: 0.97em; }
+.dovli-editor [data-font="geometric"] { font-family: var(--d-doc-geometric); font-size: 1.04em; }
+.dovli-editor [data-font="condensed"] { font-family: var(--d-doc-condensed); }
+.dovli-editor [data-font="hand"] { font-family: var(--d-doc-hand); font-size: 1.04em; }
 /* Box decoration: the gray background as a soft rounded box. */
 .dovli-editor .bn-block-content[data-background-color="gray"] { background: var(--d-well); border-radius: var(--d-radius-md); padding: 6px 12px; margin-block: 3px; }
 /* The Focus decoration (a quote) is the soft panel above. */
@@ -267,3 +273,82 @@
   .dovli-board-card-picture { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .dovli-board-card-wait { animation: dovli-board-card-wait 1.4s ease-in-out infinite; }
 }
+
+/* A sortable table shown as a board or gallery is written as a plain table on paper (⌘P and PDF)
+   and in picture exports (.dovli-print), where its cards can't be read in full. */
+.dovli-print-table { display: none; }
+.dovli-print .dovli-print-table { display: block; }
+@media print { .dovli-print-table { display: block; } }
+.dovli-print-table table { width: 100%; border-collapse: collapse; font-size: 0.9em; line-height: 1.45; }
+.dovli-print-table :is(th, td) { border: 1px solid var(--d-line); padding: 0.4em 0.7em; text-align: left; vertical-align: top; }
+.dovli-print-table th { background: var(--d-well); }
+
+/* Sub-page rows: each is an outlined strip, and rows that follow each other join into one list.
+   (A custom block's content sits one wrapper down, hence the "> * >".) */
+.dovli-card-row { border-radius: var(--d-radius-md); box-shadow: inset 0 0 0 1px var(--d-line); background: var(--d-panel); }
+.dovli-card-row:hover { background: var(--d-hover); }
+/* A row after a row: no gap, square top, and the line above does for both. */
+.dovli-editor .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"]) + .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"] { padding-top: 0; }
+.dovli-editor .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"]) + .bn-block-outer > .bn-block > * > .bn-block-content[data-layout="row"] .dovli-card-row { border-top-left-radius: 0; border-top-right-radius: 0; box-shadow: inset 1px 0 0 var(--d-line), inset -1px 0 0 var(--d-line), inset 0 -1px 0 var(--d-line); }
+/* A row before a row: no gap and a square bottom. */
+.dovli-editor .bn-block-outer:has(+ .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"]) > .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"] { padding-bottom: 0; }
+.dovli-editor .bn-block-outer:has(+ .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="row"]) > .bn-block > * > .bn-block-content[data-layout="row"] .dovli-card-row { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.dovli-editor .bn-block-content[data-content-type="subpage"] { width: 100%; }
+
+/* Small, square and regular sub-page cards that follow each other sit side by side. Blocks stay
+   one after another in the document; only their boxes flow, and everything else takes a whole line. */
+.dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 10px; container: dovli-cards / inline-size; }
+.dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > * { flex: 0 0 100%; min-width: 0; }
+.dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="small"]):not(:has(> .bn-block > .bn-block-group)) { flex-basis: calc(25% - 7.5px); }
+.dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="square"]):not(:has(> .bn-block > .bn-block-group)) { flex-basis: calc((100% - 20px) / 3); }
+.dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="regular"]):not(:has(> .bn-block > .bn-block-group)) { flex-basis: calc(50% - 5px); }
+.dovli-editor .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"]) { padding-block: 5px; }
+@container dovli-cards (max-width: 480px) {
+  .dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="small"]):not(:has(> .bn-block > .bn-block-group)),
+  .dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="square"]):not(:has(> .bn-block > .bn-block-group)) { flex-basis: calc(50% - 5px); }
+  .dovli-editor .bn-block-group:has(> .bn-block-outer > .bn-block > * > .bn-block-content[data-content-type="subpage"]:is([data-layout="small"], [data-layout="square"], [data-layout="regular"])) > .bn-block-outer:has(> .bn-block > * > .bn-block-content[data-content-type="subpage"][data-layout="regular"]):not(:has(> .bn-block > .bn-block-group)) { flex-basis: 100%; }
+}
+
+/* The "+" and drag handle on a side-by-side card's top edge need a ground of their own. */
+.dovli-editor .bn-side-menu.dovli-side-on-card, .dovli-side-on-card .bn-side-menu { background: var(--d-raised); border-radius: var(--d-radius-sm); box-shadow: var(--d-shadow-sm); }
+
+.dovli-editor .dovli-card-face:focus-visible { outline: 2px solid var(--d-accent); outline-offset: 2px; }
+.dovli-editor .dovli-card-row:focus-visible { outline-offset: -2px; }
+
+/* Filled sub-page cards (blocks/cardFills.tsx). The fill is painted behind the words, and the
+   words take an ink that reads on it. */
+.dovli-sub[data-tone] .dovli-card-face, .dovli-swatch[data-tone] { position: relative; isolation: isolate; }
+.dovli-sub[data-tone] .dovli-card-face { overflow: hidden; }
+.dovli-card-backdrop { position: absolute; inset: 0; z-index: -1; display: block; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.dovli-sub[data-tone="tint"] { --d-accent-soft: var(--d-panel); --d-ink-3: var(--d-ink-2); --d-ink-4: var(--d-ink-3); }
+.dovli-sub[data-tone="light"] .dovli-card-face, .dovli-swatch[data-tone="light"] {
+  --d-ink: #16151b; --d-ink-2: rgb(22 21 27 / 0.86); --d-ink-3: rgb(22 21 27 / 0.76); --d-ink-4: rgb(22 21 27 / 0.7);
+  --d-line: rgb(22 21 27 / 0.14); --d-line-strong: rgb(22 21 27 / 0.34); --d-accent: #16151b; --d-accent-soft: rgb(255 255 255 / 0.62);
+  color: var(--d-ink);
+}
+.dovli-sub:is([data-tone="dark"], [data-tone="cover"]) .dovli-card-face, .dovli-swatch:is([data-tone="dark"], [data-tone="cover"]) {
+  --d-ink: #fff; --d-ink-2: rgb(255 255 255 / 0.94); --d-ink-3: rgb(255 255 255 / 0.86); --d-ink-4: rgb(255 255 255 / 0.78);
+  --d-line: rgb(255 255 255 / 0.22); --d-line-strong: rgb(255 255 255 / 0.5); --d-accent: #fff; --d-accent-soft: rgb(255 255 255 / 0.2);
+  color: var(--d-ink);
+}
+/* The scrim: even on a low card, deepest under the words on a tall one. */
+.dovli-sub[data-tone="dark"] .dovli-card-backdrop::after, .dovli-sub[data-tone="cover"] .dovli-card-backdrop::after { content: ""; position: absolute; inset: 0; background: rgb(10 10 16 / var(--scrim)); }
+.dovli-sub[data-tone="dark"] { --scrim: 0.36; }
+.dovli-sub[data-tone="cover"] { --scrim: 0.62; }
+/* Rows, cards and large cards have small details over the palest part of a gradient. */
+.dovli-sub[data-tone="dark"]:is([data-size="row"], [data-size="card"], [data-size="preview"]) { --scrim: 0.46; }
+.dovli-sub:is([data-size="square"], [data-size="regular"]):is([data-tone="dark"], [data-tone="cover"]) .dovli-card-backdrop::after {
+  background: linear-gradient(to top, rgb(10 10 16 / 0.74), rgb(10 10 16 / var(--scrim)) 58%, rgb(10 10 16 / 0.14));
+}
+/* A large card with a picture leaves the top of it clear. */
+.dovli-sub[data-tone="cover"] .dovli-card-large { padding-top: 6.5rem; }
+.dovli-sub[data-tone="cover"][data-size="preview"] .dovli-card-backdrop::after { background: linear-gradient(to top, rgb(10 10 16 / 0.8), rgb(10 10 16 / var(--scrim)) 66%, rgb(10 10 16 / 0.05)); }
+.dovli-sub[data-tone] .dovli-card-row:hover, .dovli-sub[data-tone] .dovli-card-face:hover { filter: brightness(1.03); }
+
+/* ---------- Picked colours (blocks/colorStyles.ts) ---------- */
+/* The picked hue, never so light (or, on dark paper, so dark) that the text is lost. The class is
+   doubled so these win over the named colours' rules above. */
+.dovli-editor.dovli-editor [data-style-type="textColor"][data-custom] { filter: none; color: var(--pick); color: oklch(from var(--pick) min(l, 0.56) c h); }
+.dovli-editor.dovli-editor.bn-root[data-color-scheme="dark"] [data-style-type="textColor"][data-custom] { color: oklch(from var(--pick) max(l, 0.74) c h); }
+/* A highlight is a wash of the colour, so the text on it keeps its own ink. */
+.dovli-editor [data-style-type="backgroundColor"][data-custom] { background-color: color-mix(in srgb, var(--pick) 30%, transparent); }

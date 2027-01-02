@@ -102,7 +102,7 @@
   box-shadow: -3px 3px 6px -3px rgba(0, 0, 0, 0.12);
 }
 
-/* A hair-thin gradient edge in the mark's colours: the one "premium" flourish. */
+/* A hair-thin accent edge, so Dovi's bubble stands off a busy board. */
 .tutor-ring {
   position: relative;
 }
@@ -111,26 +111,15 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(135deg, rgba(125, 180, 255, 0.9), rgba(165, 146, 255, 0.55) 45%, rgba(227, 154, 236, 0.9));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--d-accent) 28%, transparent);
   pointer-events: none;
 }
 
-/* ---------- "Ask Dovi" beside the board (BoardAssistant) ---------- */
+/* ---------- the assistant, beside a note and beside a board ---------- */
 
 @keyframes bchat-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.985); filter: blur(4px); }
-  to { opacity: 1; transform: none; filter: none; }
-}
-@keyframes bchat-spin {
-  to { transform: rotate(360deg); }
-}
-@keyframes bchat-breathe {
-  0%, 100% { transform: scale(0.92); opacity: 0.55; }
-  50% { transform: scale(1.06); opacity: 0.9; }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes bchat-eq {
   0%, 100% { height: 3px; }
@@ -141,59 +130,11 @@
   to { background-position: -80% 0; }
 }
 @keyframes bchat-pop {
-  0% { transform: scale(0.4); opacity: 0; }
-  60% { transform: scale(1.18); opacity: 1; }
-  100% { transform: scale(1); }
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
 }
 @keyframes bchat-caret {
   50% { opacity: 0; }
-}
-@keyframes bchat-flow {
-  to { background-position: 200% 0; }
-}
-
-/* A soft glow in the mark's colours behind Dovi on the first screen. */
-.bchat-aurora {
-  background: conic-gradient(from 0deg, rgba(125, 180, 255, 0.55), rgba(165, 146, 255, 0.5), rgba(227, 154, 236, 0.55), rgba(125, 180, 255, 0.55));
-  filter: blur(22px);
-  opacity: 0.7;
-}
-
-/* The small Dovi in the header: a ring that turns while it's working. */
-.bchat-avatar {
-  background: var(--d-panel);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-.bchat-avatar::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  padding: 2px;
-  background: conic-gradient(from 0deg, #7db4ff, #a592ff, #e39aec, #7db4ff);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-.bchat-avatar-on::before {
-  opacity: 1;
-}
-
-/* The part being told now: a moving edge in the mark's colours. */
-.bchat-now::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(90deg, #7db4ff, #a592ff, #e39aec, #a592ff, #7db4ff);
-  background-size: 200% 100%;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
 }
 
 .bchat-caret::after {
@@ -212,21 +153,14 @@
   background-size: 260% 100%;
 }
 
-.bchat-done {
-  background: linear-gradient(120deg, color-mix(in srgb, #7db4ff 16%, var(--d-panel)), color-mix(in srgb, #e39aec 16%, var(--d-panel)));
-}
-
 .bchat-eq > span {
   height: 3px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bchat-in { animation: bchat-in 0.46s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  .bchat-aurora { animation: bchat-spin 14s linear infinite, bchat-breathe 5s ease-in-out infinite; }
-  .bchat-avatar-on::before { animation: bchat-spin 2.4s linear infinite; }
-  .bchat-now::after { animation: bchat-flow 3s linear infinite; }
+  .bchat-in { animation: bchat-in 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .bchat-shimmer { animation: bchat-shimmer 1.5s ease-in-out infinite; }
-  .bchat-pop { animation: bchat-pop 0.42s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  .bchat-pop { animation: bchat-pop 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .bchat-caret::after { animation: bchat-caret 0.9s steps(1) infinite; }
   .bchat-eq > span { animation: bchat-eq 0.7s ease-in-out infinite; }
   .bchat-eq > span:nth-child(2) { animation-delay: 0.12s; }
@@ -234,52 +168,22 @@
   .bchat-eq > span:nth-child(4) { animation-delay: 0.4s; }
 }
 
-/* The assistant's mark in the header turns gently while it's working. */
-@keyframes bchat-spark { 0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 50% { transform: scale(1.18) rotate(20deg); opacity: 0.7; } }
-@media (prefers-reduced-motion: no-preference) {
-  .bchat-spark { animation: bchat-spark 1.4s ease-in-out infinite; }
-}
-
-/* ---------- finishing touches shared by the assistant beside a note and beside a board ---------- */
-
 /* Messages slip out of sight under the header instead of being cut off by it. */
 .assistant-scroll {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-  scroll-padding-bottom: 16px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+  scroll-padding-bottom: 72px;
 }
 
-/* The box you type in: a hair-thin edge in the mark's colours once it has focus. */
+/* The box you type in: the accent draws its edge once it has focus. */
 .assistant-box {
-  position: relative;
-}
-.assistant-box::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: calc(var(--d-radius-md, 12px) + 2px);
-  padding: 2px;
-  background: linear-gradient(120deg, #7db4ff, #a592ff 45%, #e39aec);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.25s;
-  pointer-events: none;
-}
-.assistant-box:focus-within::after {
-  opacity: 1;
+  transition: box-shadow 0.18s;
 }
 .assistant-box:focus-within {
-  box-shadow: 0 8px 28px -12px color-mix(in srgb, #a592ff 55%, transparent);
+  box-shadow: 0 0 0 1.5px var(--d-accent), var(--d-shadow-card);
 }
 
-/* The send button: a small lift when there's something to send. */
-.assistant-send:not(:disabled) {
-  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--d-accent) 70%, transparent);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .assistant-send { transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), filter 0.15s, opacity 0.15s, box-shadow 0.2s; }
-  .assistant-send:not(:disabled):hover { transform: translateY(-1px) scale(1.05); }
+  .assistant-send { transition: transform 0.12s ease-out, filter 0.15s, background-color 0.15s, color 0.15s; }
   .assistant-send:not(:disabled):active { transform: scale(0.94); }
 }

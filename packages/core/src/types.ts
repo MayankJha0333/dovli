@@ -2,6 +2,24 @@
 
 export type PageKind = "doc" | "board";
 
+/**
+ * The sizes a sub-page card comes in; a "subpage" block's `layout` prop. "card" is the everyday
+ * card and "preview" the large one. "small", "square" and "regular" cards that follow each other
+ * sit side by side.
+ */
+export const SUBPAGE_LAYOUTS = ["row", "card", "small", "square", "regular", "preview"] as const;
+export type SubpageLayout = (typeof SUBPAGE_LAYOUTS)[number];
+
+/**
+ * What a sub-page card is filled with; a "subpage" block's `fill` prop. A colour name is a soft
+ * tint, "cover" is the linked page's own cover, "g:<id>" a built-in gradient and "default" no fill.
+ */
+export const SUBPAGE_FILLS = ["default", "accent", "sky", "sage", "sand", "rose", "cover", "g:dawn", "g:peach", "g:lagoon", "g:opal", "g:ocean", "g:dusk", "g:forest", "g:ink"] as const;
+export type SubpageFill = (typeof SUBPAGE_FILLS)[number];
+
+/** A stored or typed value as a fill; anything unknown is no fill. */
+export const subpageFill = (value: unknown): SubpageFill => SUBPAGE_FILLS.find((f) => f === value) ?? "default";
+
 export interface BoardData {
   /** Full Excalidraw elements, once the board has been opened. */
   elements?: any[];
@@ -12,7 +30,7 @@ export interface BoardData {
 }
 
 /** The page font, for the title and the text. */
-export type PageFont = "system" | "serif" | "mono" | "round";
+export type PageFont = "system" | "serif" | "mono" | "round" | "humanist" | "editorial" | "slab" | "geometric" | "condensed" | "hand";
 /** How divider lines (the "/divider" block) are drawn. */
 export type DividerStyle = "line" | "dots" | "wave";
 

@@ -1,5 +1,6 @@
 // The assistant: a conversation beside the page, like Craft's Assistant panel.
-// POST { messages, page, mode, preferences } → { reply, changes }
+// POST { messages, page or board, workspace, reads, mode, preferences } → { reply, changes }, or { read } when it
+// needs to see other pages first (the app sends them and asks again)
 //
 // The app sends the conversation and the open page as numbered blocks ([b1] # Title …, see
 // lib/assistantCore.ts). The AI answers with a JSON object: a short reply, and the changes to make.
@@ -17,7 +18,7 @@ import { noStore, sameOrigin } from "@/lib/server/http";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_BODY = 140_000; // characters
+const MAX_BODY = 240_000; // characters
 
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "That request came from another site." }, { status: 403, headers: noStore });

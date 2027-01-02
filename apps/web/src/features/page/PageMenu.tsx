@@ -24,6 +24,9 @@ export function PageMenu({ page, trigger, onFind }: { page: Page; trigger: React
         <MenuItem icon="share" onSelect={() => ui.set({ share: page.id })}>
           Share
         </MenuItem>
+        <MenuItem icon="plus" onSelect={() => store.openTab({ name: "page", id: page.id })}>
+          Open in new tab
+        </MenuItem>
         <MenuItem icon="link" onSelect={() => copyLink(page)}>
           Copy link
         </MenuItem>

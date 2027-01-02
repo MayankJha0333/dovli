@@ -8,7 +8,7 @@ import "./editor.css";
 import { useEffect, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import type { DividerStyle, PageFont, PageLook } from "@dovli/core";
-import { COVER_PRESETS, DIVIDER_STYLES, FONT_STYLESHEET, PAGE_FONTS, PAGE_STYLES, PLAIN_BASE, coverPreset, getStyle, getTheme, lookName, resolveLook, styleVars, themeStylesheet, type PageStyle, type ThemeId } from "@dovli/theme";
+import { COVER_PRESETS, DIVIDER_STYLES, FONT_STYLESHEET, PAGE_FONTS, PLAIN_BASE, STYLE_FILTERS, findStyles, coverPreset, getStyle, getTheme, lookName, resolveLook, styleVars, themeStylesheet, type PageStyle, type StyleFilter, type ThemeId } from "@dovli/theme";
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -19,19 +19,22 @@ function StyleCard({ s, selected, onPick }: { s: PageStyle | null; selected: boo
     <button type="button" onClick={onPick} aria-pressed={selected} className="flex min-w-0 flex-col gap-1.5 border-0 bg-transparent p-0 text-left text-ink">
       <span
         aria-hidden
-        style={{ ...(s ? (styleVars(s) as any) : {}), background: s ? "var(--s-backdrop)" : "var(--d-well)", boxShadow: selected ? "0 0 0 2.5px var(--d-accent), 0 0 0 5px var(--d-accent-soft)" : "inset 0 0 0 1px rgba(0,0,0,0.07)" }}
+        style={{ ...(s ? (styleVars(s) as any) : {}), background: s ? undefined : "var(--d-well)", boxShadow: selected ? "0 0 0 2.5px var(--d-accent), 0 0 0 5px var(--d-accent-soft)" : "inset 0 0 0 1px rgba(0,0,0,0.07)" }}
         className="relative block aspect-[4/5] overflow-hidden rounded-[14px]"
       >
+        {/* The backdrop drawn at twice the size and halved, so its art keeps the proportions it has behind a page. */}
+        {s && <span className="absolute left-0 top-0 h-[200%] w-[200%] origin-top-left scale-50" style={{ background: "var(--s-backdrop)" }} />}
         <span
-          className="absolute flex flex-col gap-1.5 rounded-[7px] p-2"
-          style={{ left: "22%", right: "22%", top: "20%", bottom: "12%", background: s ? "var(--s-paper)" : "var(--d-panel)", color: s ? "var(--s-ink)" : "var(--d-ink)", boxShadow: "0 6px 16px rgba(0,0,0,0.18)" }}
+          className="absolute bottom-0 flex flex-col gap-1 rounded-t-[7px] p-[7px]"
+          style={{ left: "12%", right: "12%", top: "20%", background: s ? "var(--s-paper)" : "var(--d-panel)", color: s ? "var(--s-ink)" : "var(--d-ink)", boxShadow: "0 5px 16px rgba(0,0,0,0.2)" }}
         >
-          <span className="text-[11px] leading-[1.1]" style={{ fontFamily: "var(--title-font, var(--d-font-display))", fontStyle: "var(--title-style, normal)" as any, fontWeight: "var(--title-weight, 600)" as any }}>
+          <span className="line-clamp-2 text-[11px] leading-[1.1]" style={{ fontFamily: "var(--title-font, var(--d-font-display))", fontStyle: "var(--title-style, normal)" as any, fontWeight: "var(--title-weight, 600)" as any }}>
             {name}
           </span>
-          <i className="block h-[3px] rounded-[2px] opacity-20" style={{ background: "currentColor" }} />
-          <i className="block h-[3px] w-4/5 rounded-[2px] opacity-20" style={{ background: "currentColor" }} />
-          <i className="block h-[3px] w-[55%] rounded-[2px] opacity-60" style={{ background: s ? "var(--s-accent)" : "var(--d-accent)" }} />
+          <i className="block h-[3px] flex-none rounded-[2px] opacity-25" style={{ background: "currentColor" }} />
+          <i className="block h-[3px] w-4/5 flex-none rounded-[2px] opacity-25" style={{ background: "currentColor" }} />
+          <span className="block h-4 flex-none rounded-[4px]" style={{ background: "color-mix(in srgb, currentColor 8%, transparent)" }} />
+          <i className="block h-[3px] w-1/2 flex-none rounded-[2px]" style={{ background: s ? "var(--s-accent)" : "var(--d-accent)" }} />
         </span>
         {selected && (
           <span className="absolute right-2 top-2 grid size-5 place-items-center rounded-full text-[11px] font-bold" style={{ background: "var(--d-accent)", color: "var(--d-accent-ink)" }}>
@@ -128,6 +131,7 @@ export default function StylePanelDom({
 
   const [q, setQ] = useState("");
   const [link, setLink] = useState("");
+  const [filter, setFilter] = useState<StyleFilter>("all");
   const l: PageLook = look ?? {};
   const r = resolveLook(styleId, l);
   const shown = r.style;
@@ -140,8 +144,8 @@ export default function StylePanelDom({
   };
 
   const term = q.trim().toLowerCase();
-  const list = PAGE_STYLES.filter((s) => !term || `${s.name} ${s.tags}`.toLowerCase().includes(term));
-  const showPlain = !term || "plain original default white".includes(term);
+  const list = findStyles(q, filter);
+  const showPlain = filter === "all" && (!term || "plain original default white".includes(term));
 
   return (
     <div className="min-h-dvh w-full px-4 pb-10 pt-1 text-ink" style={{ fontFamily: "var(--d-font-sans)" }}>
@@ -174,6 +178,20 @@ export default function StylePanelDom({
           className="mb-3 h-10 w-full rounded-[11px] border-0 px-3 text-[15px] text-ink outline-none"
           style={{ background: "var(--d-well)" }}
         />
+        <div role="group" aria-label="Kind of style" className="mb-3 flex gap-1.5 overflow-x-auto">
+          {STYLE_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              className="h-9 flex-none rounded-full border-0 px-3.5 text-[14px] text-ink"
+              style={{ background: filter === f.id ? "var(--d-accent-soft)" : "var(--d-well)", color: filter === f.id ? "var(--d-accent)" : undefined, fontWeight: filter === f.id ? 600 : 400 }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
         {showPlain || list.length ? (
           <div className="grid grid-cols-3 gap-x-3 gap-y-4">
             {showPlain && <StyleCard s={null} selected={!styleId} onPick={() => void onSetStyle(null)} />}

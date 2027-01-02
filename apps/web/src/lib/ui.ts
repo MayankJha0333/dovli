@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type SettingsSection = "appearance" | "account" | "sync" | "data" | "ai" | "apps" | "privacy" | "shortcuts";
+export type SettingsSection = "appearance" | "sidebar" | "account" | "sync" | "data" | "ai" | "apps" | "privacy" | "shortcuts";
 
 export interface UIState {
   palette: boolean;

@@ -148,7 +148,7 @@ export function StylePanel({ page }: { page: Page }) {
       <Section title="Font">
         <div className="grid grid-cols-4 gap-1.5">
           {(Object.keys(PAGE_FONTS) as PageFont[]).map((id) => (
-            <Tile key={id} active={(r.font ?? "system") === id} className="h-14 flex-col gap-0" onClick={() => setLook(page, { font: id === "system" ? undefined : id })}>
+            <Tile key={id} active={(r.font ?? "system") === id} className="h-14 flex-col gap-0 px-0.5" onClick={() => setLook(page, { font: id === "system" ? undefined : id })}>
               <span className="text-lg leading-none" style={{ fontFamily: PAGE_FONTS[id].family }}>
                 {PAGE_FONTS[id].sample}
               </span>

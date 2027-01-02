@@ -1,5 +1,6 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, defaultStyleSpecs } from "@blocknote/core";
 import { calloutBlock } from "./blocks/callout";
+import { highlightStyle, textColorStyle } from "./blocks/colorStyles";
 import { dataTableBlock } from "./blocks/dataTable";
 import { embedBlock, flowchartBlock } from "./blocks/embeds";
 import { pageLinkInline, subpageBlock } from "./blocks/pageLinks";
@@ -49,6 +50,8 @@ export const schema = BlockNoteSchema.create({
   },
   styleSpecs: {
     ...defaultStyleSpecs,
+    textColor: textColorStyle,
+    backgroundColor: highlightStyle,
     font: fontStyle,
   },
 });

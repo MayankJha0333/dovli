@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { backlinksOf, displayTitle, type Page } from "@dovli/core";
-import { store, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import { linkProps } from "@/features/workspace/linkProps";
 
 export function scrollToBlock(id: string) {
   const el = document.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`);
@@ -11,7 +12,7 @@ function LinkRow({ page }: { page: Page }) {
   return (
     <button
       type="button"
-      onClick={() => store.navigate({ name: "page", id: page.id })}
+      {...linkProps({ name: "page", id: page.id })}
       className="flex h-row w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left text-sm text-ink-2 hover:bg-hover hover:text-ink"
     >
       <span className="w-4 flex-none text-center font-serif text-ink-3">{page.mark}</span>

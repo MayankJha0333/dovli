@@ -60,7 +60,7 @@ describe("AI on this computer", () => {
 });
 
 import { isModelName } from "./localAITypes";
-import { boardIntent } from "./boardActions";
+import { boardRoute } from "./boardActions";
 
 describe("a model name the person types", () => {
   it("takes real model names", () => {
@@ -73,12 +73,27 @@ describe("a model name the person types", () => {
 
 describe("what a request on a whiteboard is for", () => {
   it("spots saving the answer as a note", () => {
-    for (const t of ["save this as a note", "Make notes from this", "turn it into a page", "create a doc of this board"]) expect(boardIntent(t)).toBe("note");
+    for (const t of ["save this as a note", "save as a note", "Make notes from this", "turn it into a page", "create a doc of this board"]) expect(boardRoute(t)).toBe("note");
   });
   it("spots putting the board into a note", () => {
-    for (const t of ["add this board to my meeting notes", "attach it to a note", "link this whiteboard to a page", "connect this to my notes page"]) expect(boardIntent(t)).toBe("attach");
+    for (const t of ["add this board to my meeting notes", "attach it to a note", "link this whiteboard to a page", "connect this to my notes page"]) expect(boardRoute(t)).toBe("attach");
   });
-  it("leaves everything else to be drawn", () => {
-    for (const t of ["how does DNS work?", "what is a page fault?", "explain note-taking methods", "why is the sky blue"]) expect(boardIntent(t)).toBeNull();
+  it("gives a request to change or manage something to the assistant", () => {
+    for (const t of [
+      "rename the Server box to API gateway and add a Cache box after it",
+      "Update its nodes",
+      "please colour the database green",
+      "can you connect Phone to Server?",
+      "delete the last two boxes",
+      "add a Notes box to this board",
+      "make a page for my shopping list",
+      "open the Kyoto page",
+      "I want you to tidy this up",
+    ])
+      expect(boardRoute(t), t).toBe("do");
+  });
+  it("leaves questions, and anything to be drawn, to the guide", () => {
+    for (const t of ["how does DNS work?", "what is a page fault?", "explain note-taking methods", "why is the sky blue", "make a flowchart of how login works", "create a simple diagram about tides", "REST vs GraphQL", "draw the water cycle"])
+      expect(boardRoute(t), t).toBe("explain");
   });
 });

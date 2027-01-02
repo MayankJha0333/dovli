@@ -23,6 +23,16 @@ describe("desktop keys", () => {
     expect(commandForKey(key("n", { metaKey: true, altKey: true }, "KeyN"), "darwin")).toBeNull();
   });
 
+  it("⌘T, ⌘W and Ctrl+Tab work the tabs", () => {
+    expect(commandForKey(key("t", { metaKey: true }), "darwin")).toBe("new-tab");
+    expect(commandForKey(key("w", { ctrlKey: true }), "win32")).toBe("close-tab");
+    expect(commandForKey(key("Tab", { ctrlKey: true }), "darwin")).toBe("next-tab");
+    expect(commandForKey(key("Tab", { ctrlKey: true, shiftKey: true }), "win32")).toBe("previous-tab");
+    // ⌘⇧W closes the window and is the menu's; a plain Tab is the editor's.
+    expect(commandForKey(key("W", { metaKey: true, shiftKey: true }), "darwin")).toBeNull();
+    expect(commandForKey(key("Tab"), "darwin")).toBeNull();
+  });
+
   it("back and forward use each system's keys", () => {
     expect(commandForKey(key("[", { metaKey: true }), "darwin")).toBe("back");
     expect(commandForKey(key("]", { metaKey: true }), "darwin")).toBe("forward");

@@ -55,6 +55,24 @@ export function MenuCheckboxItem({ children, className, ...rest }: ComponentProp
   );
 }
 
+/** One-of-many choices drawn as pictures. Picking one leaves the menu open, to pick more. */
+export function MenuChoices({ className, ...rest }: ComponentProps<typeof M.RadioGroup>) {
+  return <M.RadioGroup className={className} {...rest} />;
+}
+
+export function MenuChoice({ className, onSelect, ...rest }: ComponentProps<typeof M.RadioItem>) {
+  return (
+    <M.RadioItem
+      className={cn("cursor-pointer select-none rounded-sm outline-none data-[highlighted]:bg-hover data-[highlighted]:text-ink", className)}
+      onSelect={(e) => {
+        e.preventDefault();
+        onSelect?.(e);
+      }}
+      {...rest}
+    />
+  );
+}
+
 export function MenuLabel({ children }: { children: ReactNode }) {
   return <M.Label className="label-text px-2 pb-1 pt-2">{children}</M.Label>;
 }

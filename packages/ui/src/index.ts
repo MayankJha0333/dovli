@@ -9,6 +9,8 @@ export {
   MenuContent,
   MenuItem,
   MenuCheckboxItem,
+  MenuChoices,
+  MenuChoice,
   MenuLabel,
   MenuSeparator,
   MenuSub,

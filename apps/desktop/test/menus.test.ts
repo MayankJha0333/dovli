@@ -19,6 +19,17 @@ describe("menu bar", () => {
     expect(items(menu[0]).some((i) => i.role === "quit")).toBe(true);
   });
 
+  it("gives ⌘W to Close Tab and moves Close Window to ⌘⇧W", () => {
+    for (const platform of ["darwin", "win32"] as const) {
+      const menu = menuTemplate(platform, actions);
+      const roles = menu.flatMap((m) => items(m) ?? []).filter((i) => i.role === "close");
+      expect(roles.map((i) => i.accelerator)).toEqual(["CmdOrCtrl+Shift+W"]);
+      (find(menu, "Close Tab")!.click as () => void)();
+      expect(actions.command).toHaveBeenLastCalledWith("close-tab");
+      expect(find(menu, "Show Next Tab")).toBeDefined();
+    }
+  });
+
   it("on Windows: no app menu; Quit, Settings and updates live in File and Help", () => {
     const menu = menuTemplate("win32", actions);
     expect(menu.map((m) => m.label ?? m.role)).toEqual(["File", "Edit", "View", "Window", "help"]);

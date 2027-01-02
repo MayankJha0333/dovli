@@ -31,6 +31,15 @@ export function runCommand(command: DesktopCommand) {
       return history.back();
     case "forward":
       return history.forward();
+    case "new-tab":
+      return store.openTab({ name: "home" });
+    case "close-tab":
+      // The last tab closes the window, as in a browser.
+      return void (store.closeTab() || window.close());
+    case "next-tab":
+      return store.stepTab(1);
+    case "previous-tab":
+      return store.stepTab(-1);
   }
 }
 
@@ -54,4 +63,22 @@ export function useDesktopCommands() {
       window.removeEventListener("keydown", onKey);
     };
   }, []);
+}
+
+/** Away from the workspace (signing in) there are no tabs, so closing one closes the window. */
+export function useCloseWindowCommand(active: boolean) {
+  useEffect(() => {
+    if (!desktop || !active) return;
+    const off = desktop.onCommand((command) => command === "close-tab" && window.close());
+    const onKey = (e: KeyboardEvent) => {
+      if (commandForKey(e, desktop!.platform) !== "close-tab") return;
+      e.preventDefault();
+      window.close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      off();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [active]);
 }

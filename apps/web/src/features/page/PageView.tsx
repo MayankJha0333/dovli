@@ -11,6 +11,7 @@ import { Backlinks, scrollToBlock } from "./PageInfo";
 import { Cover, CoverPicker, IconPicker, PageIconGlyph, TitleField, hasOwnIcon } from "./PageHeader";
 import { PageToolbar } from "./panels/PageToolbar";
 import { find } from "@/lib/find";
+import { linkProps } from "@/features/workspace/linkProps";
 
 export const PageEditor = lazy(() => import("@dovli/editor/page-editor"));
 export const Whiteboard = lazy(() => import("@/features/whiteboard/Whiteboard"));
@@ -353,7 +354,7 @@ export function PageView({ id }: { id: string }) {
                     <li key={k.id}>
                       <button
                         type="button"
-                        onClick={() => store.navigate({ name: "page", id: k.id })}
+                        {...linkProps({ name: "page", id: k.id })}
                         className="flex w-full items-center gap-3 rounded-md bg-panel py-2.5 pl-2.5 pr-3 text-left shadow-sm transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-card"
                       >
                         <span className="grid size-9 flex-none place-items-center rounded-sm bg-accent-soft font-serif text-lg text-accent">{k.mark}</span>

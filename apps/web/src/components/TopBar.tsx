@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { IconButton, cn, modKey } from "@dovli/ui";
 import { settings, useSettings } from "@/lib/settings";
+import { useStore } from "@/lib/store";
 import { ui } from "@/lib/ui";
 import { newPage } from "@/features/pages/actions";
 
@@ -27,11 +28,14 @@ export function TopBar({
   showCrumbs?: boolean;
 }) {
   const sidebarHidden = useSettings((s) => s.sidebarHidden);
+  // With tabs above it, the bar is no longer the top of the screen.
+  const tabbed = useStore((s) => s.tabs.list.length > 1);
   return (
     <header
       data-print="hide"
       className={cn(
-        "relative z-20 flex h-14 flex-none items-center gap-2 px-3 max-[860px]:pt-[env(safe-area-inset-top)]",
+        "relative z-20 flex h-14 flex-none items-center gap-2 px-3",
+        !tabbed && "max-[860px]:pt-[env(safe-area-inset-top)]",
         className,
       )}
     >

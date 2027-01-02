@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core";
 import { SideMenuExtension, SuggestionMenu } from "@blocknote/core/extensions";
 import { en } from "@blocknote/core/locales";
@@ -30,9 +30,11 @@ import { schema, type DovliEditor } from "./schema";
 import { useBridge, type EditorBridge } from "./bridge";
 import { PageDarkContext, useIsDark } from "./useIsDark";
 import { newTable } from "./blocks/dataTable";
+import { openCardMenu } from "./blocks/cardMenu";
+import { CARD_LAYOUTS } from "./blocks/pageCards";
 import { tagFromEvent, tagsExtension } from "./tags";
 import { handleTopEdgeKey } from "./topEdge";
-import { fixBlockDropPosition } from "./dropPosition";
+import { cardDropCursor, fixBlockDropPosition } from "./dropPosition";
 import { repairEditorA11y } from "./a11y";
 
 const glyph = (name: IconName) => <Icon name={name} size={18} />;
@@ -194,6 +196,10 @@ function BlockMenu({ pageId }: { pageId: string }) {
     <DragHandleMenu>
       <RemoveBlockItem>Delete</RemoveBlockItem>
       <BlockColorsItem>Colour</BlockColorsItem>
+      {block?.type === "subpage" && (
+        // Opened a moment later, once this menu has closed and given up the focus.
+        <MenuItem onClick={() => setTimeout(() => openCardMenu(block.id), 0)}>Card size and style…</MenuItem>
+      )}
       <MenuItem
         onClick={() => {
           const list = targets();
@@ -226,6 +232,80 @@ function BlockMenu({ pageId }: { pageId: string }) {
   );
 }
 
+/**
+ * The "+" and drag handle beside a block. A card that sits side by side with others has its
+ * neighbour where they would go, so on those they sit on the card's top edge instead.
+ */
+function BlockSideMenu({ pageId }: { pageId: string }) {
+  const editor = useBlockNoteEditor() as unknown as DovliEditor;
+  const block: any = useExtensionState(SideMenuExtension, { editor: editor as any, selector: (s: any) => s?.block });
+  const tile = block?.type === "subpage" && !!CARD_LAYOUTS[block.props.layout as keyof typeof CARD_LAYOUTS]?.tile;
+  return (
+    <SideMenuController
+      sideMenu={(props) => <SideMenu {...props} dragHandleMenu={() => <BlockMenu pageId={pageId} />} />}
+      floatingUIOptions={
+        tile
+          ? {
+              useFloatingOptions: { placement: "top", middleware: [{ name: "onEdge", fn: ({ y }) => ({ y: y + 20 }) }] },
+              elementProps: { className: "dovli-side-on-card", style: { zIndex: 20 } },
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+/** How far each arrow key steps between blocks: back one, or on one. */
+const ARROWS = { ArrowUp: ["up", -1], ArrowLeft: ["left", -1], ArrowDown: ["down", 1], ArrowRight: ["right", 1] } as const;
+
+/**
+ * Keyboard movement onto and between sub-page cards. A card reached with the arrows takes the
+ * focus itself: Enter opens its page, Alt+Enter its size and style menu, Backspace removes it.
+ * Left to the editor's own selection, the browser goes round in circles between cards that
+ * follow each other.
+ */
+function handleCardKey(e: KeyboardEvent<HTMLElement>, editor: DovliEditor) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const el = e.target as HTMLElement;
+  // Keys pressed in a menu, or on anything else inside a block, are theirs.
+  const onCard = el.classList.contains("dovli-card-face");
+  if (!onCard && !el.classList.contains("bn-editor")) return;
+  // These keys are read before the editor's own, so a click just made may not have reached it yet.
+  if (!onCard) (editor.prosemirrorView as unknown as { domObserver: { forceFlush: () => void } }).domObserver.forceFlush();
+  const from = onCard ? editor.getBlock(el.closest<HTMLElement>(".bn-block-outer")!.dataset.id!) : editor.getTextCursorPosition().block;
+  if (!from) return;
+  const take = () => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  if (e.altKey) {
+    if (e.key !== "Enter" || from.type !== "subpage") return;
+    openCardMenu(from.id);
+    return take();
+  }
+  if (onCard && (e.key === "Backspace" || e.key === "Delete")) {
+    const to = editor.getPrevBlock(from.id) ?? editor.getNextBlock(from.id);
+    take();
+    editor.focus();
+    editor.removeBlocks([from.id]);
+    if (to) editor.setTextCursorPosition(to.id, "end");
+    return;
+  }
+  const arrow = ARROWS[e.key as keyof typeof ARROWS];
+  if (!arrow) return;
+  const [direction, step] = arrow;
+  // Inside a paragraph the arrows move through its text first.
+  if (!onCard && from.type !== "subpage" && !editor.prosemirrorView.endOfTextblock(direction)) return;
+  const to = step < 0 ? editor.getPrevBlock(from.id) : editor.getNextBlock(from.id);
+  // Nowhere to step, or into nested blocks: the editor's own keys do that.
+  if (!to || from.children.length || to.children.length || (from.type !== "subpage" && to.type !== "subpage")) return;
+  take();
+  const card = editor.prosemirrorView.dom.querySelector<HTMLElement>(`.bn-block-outer[data-id="${to.id}"] .dovli-card-face`);
+  if (card) return card.focus();
+  editor.focus();
+  editor.setTextCursorPosition(to.id, step < 0 ? "end" : "start");
+}
+
 export default function PageEditor({
   page,
   onReady,
@@ -256,7 +336,7 @@ export default function PageEditor({
       dictionary,
       extensions: [tagsExtension],
       // The line that shows where a dragged block will land, in the theme's accent colour.
-      dropCursor: { width: 3, color: "var(--d-accent)" },
+      dropCursor: { width: 3, color: "var(--d-accent)", hooks: { computeDropPosition: ({ view, event, defaultPosition }) => cardDropCursor(view, event) ?? defaultPosition } },
       initialContent: page.blocks && page.blocks.length ? (page.blocks as any) : undefined,
       placeholders: { default: "Write, or type / for blocks", emptyDocument: "Start writing, or type / for blocks" },
       tables: { headers: true, cellBackgroundColor: true, cellTextColor: true, splitCells: true },
@@ -417,6 +497,7 @@ export default function PageEditor({
           slashMenu={false}
           sideMenu={false}
           formattingToolbar={false}
+          onKeyDownCapture={(e) => !readOnly && handleCardKey(e, editor)}
           onChange={() => {
             if (readOnly) return;
             if (applying.current) {
@@ -438,7 +519,7 @@ export default function PageEditor({
             suggestionMenuComponent={SlashMenu}
           />
           <SuggestionMenuController triggerCharacter="[[" getItems={async (query) => linkItems(query)} suggestionMenuComponent={SlashMenu} />
-          {!touch && <SideMenuController sideMenu={(props) => <SideMenu {...props} dragHandleMenu={() => <BlockMenu pageId={page.id} />} />} />}
+          {!touch && <BlockSideMenu pageId={page.id} />}
           {!touch && (
             <FormattingToolbarController
               formattingToolbar={() => (

@@ -45,7 +45,7 @@ export const FONT = { hand: 5, sans: 6 } as const;
 type Font = (typeof FONT)[keyof typeof FONT];
 
 /** The width of one line of text. The whiteboard measures with the real fonts; tests estimate. */
-export type Measure = (text: string, fontSize: number, font: Font) => number;
+export type Measure = (text: string, fontSize: number, font: number) => number;
 export const estimate: Measure = (text, fontSize, font) => text.length * fontSize * (font === FONT.hand ? 0.56 : 0.54);
 
 const LINE = 1.25; // Excalidraw's line height for both fonts
@@ -62,7 +62,7 @@ export const SIZES = {
 };
 
 /** Break text into lines no wider than `max`. A word longer than a whole line (a web address) is cut to fit. */
-export function wrap(text: string, max: number, fontSize: number, font: Font, measure: Measure): string[] {
+export function wrap(text: string, max: number, fontSize: number, font: number, measure: Measure): string[] {
   const fits = (t: string) => measure(t, fontSize, font) <= max;
   const words: string[] = [];
   for (const word of text.split(/\s+/).filter(Boolean)) {

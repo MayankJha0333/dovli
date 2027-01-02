@@ -1,25 +1,29 @@
 // The assistant beside a whiteboard. It is the same panel as beside a note (AssistantPanel.tsx:
-// same header, messages, box and footer), doing what a board needs: ask anything and the answer
+// same header, messages and box, from assistant/chrome.tsx), doing what a board needs: ask anything and the answer
 // is drawn on the board, part by part, and told here; each message can show its part of the board;
-// Play runs the answer again like a presentation. It also moves things between the board and
-// notes when asked: save the answer as a note, or put the board into a note (lib/boardActions.ts).
+// Play runs the answer again like a presentation. Asked to change something (the board, a page, the
+// app), Dovli's assistant does it, and its messages sit among the answers here. It also moves
+// things between the board and notes when asked: save the answer as a note, or put the board into
+// a note (lib/boardActions.ts).
 //
 // (lib/tutor.ts runs the answer; tutorPaint.ts draws it. In narrow windows, where a panel would
 // cover the board, TutorDock's small bubble is used instead.)
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Button, Icon, IconButton, cn, modKey, type IconName } from "@dovli/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Button, Icon, IconButton, cn, modKey } from "@dovli/ui";
 import { displayTitle, type Page } from "@dovli/core";
 import { refreshUsage, useAIUsage } from "@/lib/ai";
-import { assistant } from "@/lib/assistant";
-import { attachBoard, boardIntent, boardToNote, shownTopic, takePending } from "@/lib/boardActions";
+import { assistant, useAssistant, type Turn } from "@/lib/assistant";
+import { askBoard, attachBoard, boardRoute, boardToNote, shownTopic, takePending } from "@/lib/boardActions";
 import { store } from "@/lib/store";
 import { LOCAL_AI } from "@/lib/localAITypes";
 import { tutor, useTutor, type TutorState } from "@/lib/tutor";
 import { ui } from "@/lib/ui";
 import { useSpeaking } from "@/lib/voice";
-import { ModelChip } from "@/features/assistant/ModelChip";
-import { Dots, IDEAS, PauseIcon, PlayIcon, VoiceToggle, useTyped } from "./TutorDock";
+import { Message } from "@/features/assistant/AssistantPanel";
+import { Composer, Mine, PanelHeader, Problem, Starters, Thinking, type Starter } from "@/features/assistant/chrome";
+import { Mascot } from "./Mascot";
+import { IDEAS, PauseIcon, PlayIcon, VoiceToggle, moodOf, useTyped } from "./TutorDock";
 import "./tutor.css";
 
 /** Sound bars, moving while the words are said aloud. */
@@ -31,48 +35,29 @@ const Bars = () => (
   </span>
 );
 
-/* The same shapes as the messages beside a note. */
-
-function Mine({ children }: { children: ReactNode }) {
-  return (
-    <div className="bchat-in flex justify-end">
-      <div className="max-w-[86%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] bg-accent-soft px-3.5 py-2 text-base text-ink">{children}</div>
-    </div>
-  );
-}
-
-function Theirs({ children, error, now, mark = "sparkles" }: { children: ReactNode; error?: boolean; now?: boolean; mark?: IconName }) {
-  return (
-    <div data-now={now || undefined} className={cn("bchat-in flex gap-2.5 transition-opacity duration-300", now && "bchat-now relative -mx-2 rounded-[14px] bg-panel p-2 shadow-sm")}>
-      <span aria-hidden="true" className={cn("mt-0.5 grid size-6 flex-none place-items-center rounded-full", error ? "bg-danger-soft text-danger" : "bg-accent-soft text-accent")}>
-        <Icon name={error ? "alert" : mark} size={13} />
-      </span>
-      <div className={cn("min-w-0 flex-1 break-words text-base leading-relaxed", error ? "text-danger" : "text-ink-2")}>{children}</div>
-    </div>
-  );
-}
-
 const chip =
-  "inline-flex h-6 items-center gap-1 rounded-full bg-panel px-2 text-xs font-medium text-ink-2 shadow-sm transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50";
+  "inline-flex h-7 items-center gap-1.5 rounded-full bg-panel px-2.5 text-xs font-medium text-ink-2 shadow-sm transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50";
 
 /** One part of the answer: what is said about what was drawn. */
 function Part({ label, text, state, onShow, live }: { label: string; text: string; state: "now" | "said" | "later"; onShow?: () => void; live?: boolean }) {
   const speaking = useSpeaking();
+  const now = state === "now";
   return (
-    <div className={cn("transition-opacity duration-300", state === "later" && "opacity-40")}>
-      <Theirs now={state === "now"}>
-        <span className="mb-0.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">{label}</span>
-          {state === "now" && speaking && <Bars />}
-        </span>
-        <p className={cn("m-0", live && "bchat-caret")}>{text}</p>
-        {onShow && (
-          <button type="button" onClick={onShow} className={cn(chip, "mt-2")}>
-            <Icon name="board" size={11} className="text-accent" />
-            Show on the board
-          </button>
-        )}
-      </Theirs>
+    <div
+      data-now={now || undefined}
+      className={cn("bchat-in transition-opacity duration-300", state === "later" && "opacity-40", now && "-mx-1 rounded-[14px] bg-panel px-3 py-2.5 shadow-[0_0_0_1.5px_var(--d-accent)]")}
+    >
+      <div className="mb-0.5 flex items-center gap-2">
+        <span className={cn("min-w-0 flex-1 truncate text-xs font-semibold", now ? "text-accent" : "text-ink-3")}>{label}</span>
+        {now && speaking && <Bars />}
+      </div>
+      <p className={cn("m-0 break-words text-base leading-relaxed text-ink", live && "bchat-caret")}>{text}</p>
+      {onShow && (
+        <button type="button" onClick={onShow} className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-sm text-xs font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <Icon name="board" size={12} />
+          Show on the board
+        </button>
+      )}
     </div>
   );
 }
@@ -84,13 +69,10 @@ function Plan({ state }: { state: TutorState }) {
   const done = lesson.done ? steps.length : Math.max(0, lesson.index + (state.busy && state.label.startsWith("Step") ? 0 : 1));
   const working = !!state.busy && !lesson.done;
   return (
-    <Theirs>
-      <p className="m-0">I&apos;ll draw this on the board in {steps.length} parts.</p>
+    <div className="bchat-in">
+      <p className="m-0 text-base text-ink">I&apos;ll draw this on the board in {steps.length} parts.</p>
       <div className="mt-3 overflow-hidden rounded-[14px] bg-panel shadow-sm">
-        <div className="flex items-center gap-2.5 px-3.5 py-3">
-          <span className="grid size-7 flex-none place-items-center rounded-[9px] bg-accent-soft text-accent">
-            <Icon name="outline" size={14} />
-          </span>
+        <div className="flex items-center gap-2.5 px-3.5 py-2.5">
           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{lesson.plan.title}</span>
           <span className="flex-none text-xs tabular-nums text-ink-3">
             {Math.min(done, steps.length)} of {steps.length}
@@ -121,7 +103,7 @@ function Plan({ state }: { state: TutorState }) {
           })}
         </ol>
       </div>
-    </Theirs>
+    </div>
   );
 }
 
@@ -129,18 +111,15 @@ function Working({ label, local }: { label: string; local: boolean }) {
   const ai = useAIUsage();
   const who = ai.local ? LOCAL_AI[ai.local.app].name : null;
   return (
-    <Theirs>
-      <span className="flex items-center gap-2 text-ink" role="status">
-        <Dots />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-      </span>
-      <span className="mt-2.5 flex flex-col gap-2" aria-hidden="true">
+    <div className="bchat-in">
+      <Thinking label={label} />
+      <div className="mt-2.5 flex flex-col gap-2" aria-hidden="true">
         {[92, 78, 54].map((w) => (
           <span key={w} className="bchat-shimmer h-2.5 rounded-full" style={{ width: `${w}%` }} />
         ))}
-      </span>
-      {local && <span className="mt-2 block text-xs text-ink-3">{who ?? "The AI on this computer"} is answering on this computer. That can take a little while.</span>}
-    </Theirs>
+      </div>
+      {local && <p className="m-0 mt-2 text-xs text-ink-3">{who ?? "The AI on this computer"} is answering on this computer. That can take a little while.</p>}
+    </div>
   );
 }
 
@@ -159,15 +138,15 @@ function DidCard({ did }: { did: Did }) {
   return (
     <>
       {did.ask && <Mine>{did.ask}</Mine>}
-      <Theirs>
-        <p className="m-0">{did.text}</p>
+      <div className="bchat-in">
+        <p className="m-0 text-base leading-relaxed text-ink">{did.text}</p>
         {note && !note.deletedAt && (
           <button
             type="button"
             onClick={() => store.navigate({ name: "page", id: note.id })}
-            className="mt-3 flex w-full items-center gap-2.5 overflow-hidden rounded-[14px] bg-panel px-3.5 py-3 text-left shadow-sm transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="mt-3 flex w-full items-center gap-2.5 overflow-hidden rounded-[14px] bg-panel px-3 py-2.5 text-left shadow-sm transition-[box-shadow] hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <span className="grid size-7 flex-none place-items-center rounded-[9px] bg-accent-soft font-serif text-accent">{note.mark}</span>
+            <span className="grid size-8 flex-none place-items-center rounded-[10px] bg-well font-serif text-ink-2">{note.mark}</span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-sm font-semibold text-ink">{displayTitle(note)}</span>
               <span className="text-xs text-ink-3">Note · open it</span>
@@ -175,30 +154,28 @@ function DidCard({ did }: { did: Did }) {
             <Icon name="arrowRight" size={13} className="flex-none text-ink-4" />
           </button>
         )}
-      </Theirs>
+      </div>
     </>
   );
 }
 
-type Suggestion = { icon: IconName; text: string; run: () => void };
-
-/** Nothing asked yet: the same starting screen as beside a note. */
-function Start({ list, error }: { list: Suggestion[]; error: string | null }) {
+/** Nothing asked yet: the same starting screen as beside a note, with Dovi to greet you. */
+function Start({ ideas, board, sample, error }: { ideas: Starter[]; board: Starter[]; sample: Starter; error: string | null }) {
   const ai = useAIUsage();
   const ready = !ai.loaded || ai.available;
   return (
-    <div className="flex flex-col gap-5 px-1 pt-6">
-      <div className="flex flex-col items-start gap-3">
-        <span className="bchat-in grid size-10 place-items-center rounded-[14px] bg-accent-soft text-accent">
-          <Icon name="sparkles" size={20} />
-        </span>
-        <div className="bchat-in" style={{ animationDelay: "50ms" }}>
-          <h2 className="m-0 text-xl font-semibold tracking-tight text-ink">What should I draw on this board?</h2>
-          <p className="m-0 mt-1 text-base text-ink-3">Ask anything. I&apos;ll draw the answer as a flowchart and walk you through it, and I can turn it into notes.</p>
-        </div>
-      </div>
+    <Starters
+      mark={<Mascot size={64} mood={error ? "idle" : "cheer"} className="mb-2" />}
+      title="What should I draw on this board?"
+      about="Ask anything. I'll draw the answer as a flowchart and walk you through it. I can also change the board, or turn it into notes."
+      first={[sample]}
+      groups={[
+        { label: "Ask me", layout: "rows", items: ideas },
+        { label: "This whiteboard", layout: "rows", items: board },
+      ]}
+    >
       {!ready && (
-        <div className="bchat-in flex flex-col items-start gap-2.5 rounded-[14px] bg-panel p-3.5 shadow-sm">
+        <div className="bchat-in flex flex-col items-start gap-2.5 rounded-[14px] bg-panel p-3 shadow-sm">
           <p className="m-0 text-sm text-ink-2">{ai.reason === "sign-in" ? "Sign in to ask anything with Dovli AI." : "To ask anything, connect an AI first. It takes a minute."}</p>
           <Button variant="accent" size="sm" onClick={() => (ai.reason === "sign-in" ? ui.set({ signIn: true }) : ui.set({ settings: "ai" }))}>
             {ai.reason === "sign-in" ? "Sign in" : "Connect an AI"}
@@ -206,26 +183,11 @@ function Start({ list, error }: { list: Suggestion[]; error: string | null }) {
         </div>
       )}
       {error && (
-        <p className="bchat-in m-0 rounded-[14px] bg-danger-soft p-3 text-sm text-danger" role="alert">
-          {error}
-        </p>
+        <div role="alert">
+          <Problem>{error}</Problem>
+        </div>
       )}
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {list.map((s, i) => (
-          <li key={s.text} className="bchat-in" style={{ animationDelay: `${110 + i * 45}ms` }}>
-            <button
-              type="button"
-              onClick={s.run}
-              className="flex w-full items-center gap-2.5 rounded-md bg-panel px-3 py-2.5 text-left text-base text-ink shadow-sm transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <Icon name={s.icon} size={15} className="flex-none text-accent" />
-              <span className="flex-1">{s.text}</span>
-              <Icon name="arrowRight" size={13} className="text-ink-4" />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    </Starters>
   );
 }
 
@@ -241,6 +203,9 @@ export function BoardAssistant({ page }: { page: Page }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const { lesson, busy, error, playing, auto } = state;
+  // What the assistant was asked to do here. Each message knows how far the answer had got by then.
+  const turns = useAssistant(() => assistant.chatFor(pageId))?.turns ?? [];
+  const working = useAssistant((s) => s.busy);
   const said = useTyped(state.say);
 
   // Opening the panel opens the conversation: the last answer on this board, or a fresh start.
@@ -275,7 +240,8 @@ export function BoardAssistant({ page }: { page: Page }) {
   const hasDrawing = !!page.board?.elements?.some((e: any) => !e.isDeleted);
 
   // Follow the conversation: the newest message, or the part being played.
-  const key = `${path.length}:${did.length}:${busy ?? ""}:${live ? said.length >> 5 : 0}:${playing?.at ?? ""}:${error ?? ""}:${lesson?.id ?? ""}`;
+  const tail = turns[turns.length - 1];
+  const key = `${turns.length}:${tail?.status ?? ""}:${tail?.waits ? 1 : 0}:${(tail?.text.length ?? 0) >> 5}:${path.length}:${did.length}:${busy ?? ""}:${live ? said.length >> 5 : 0}:${playing?.at ?? ""}:${error ?? ""}:${lesson?.id ?? ""}`;
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -320,14 +286,13 @@ export function BoardAssistant({ page }: { page: Page }) {
 
   const send = (text = draft) => {
     const clean = text.trim();
-    if (!clean || busy || playing) return;
+    if (!clean || busy || playing || working) return;
     setDraft("");
-    // Moving things between the board and notes needs no AI; everything else is something to draw.
-    const intent = boardIntent(clean);
-    if (intent === "note") return saveNote(clean);
-    if (intent === "attach") return void attach(clean);
-    if (lesson && started) tutor.doubt(pageId, clean);
-    else tutor.start(pageId, clean);
+    // Moving things between the board and notes needs no AI. The rest is asked (see askBoard).
+    const route = boardRoute(clean);
+    if (route === "note") return saveNote(clean);
+    if (route === "attach") return void attach(clean);
+    askBoard(pageId, clean);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -338,17 +303,23 @@ export function BoardAssistant({ page }: { page: Page }) {
   const followUp = !!lesson && started;
   const fresh = () => {
     tutor.restart(pageId);
+    assistant.newChat();
     setDid([]);
     requestAnimationFrame(() => input.current?.focus());
   };
 
-  const starts: Suggestion[] = [
-    ...IDEAS.slice(0, 3).map((idea) => ({ icon: "sparkles" as const, text: idea, run: () => send(idea) })),
-    ...(hasDrawing ? [{ icon: "page" as const, text: "Make a note with this whiteboard in it", run: () => saveNote() }] : []),
-    { icon: "link", text: "Add this whiteboard to a note…", run: () => void attach() },
-    { icon: "play", text: "See an example (no AI needed)", run: () => tutor.startSample(pageId) },
+  const ideas: Starter[] = IDEAS.slice(0, 3).map((idea) => ({ icon: "sparkles", name: idea, run: () => send(idea) }));
+  const boardStarts: Starter[] = [
+    ...(hasDrawing ? [{ icon: "page" as const, name: "Make a note with this whiteboard in it", run: () => saveNote() }] : []),
+    { icon: "link", name: "Add this whiteboard to a note…", run: () => void attach() },
   ];
+  const sample: Starter = { icon: "play", name: "See an example", hint: "A short answer drawn for you. No AI needed.", run: () => tutor.startSample(pageId) };
+  const talking = !!lesson || busy || !!turns.length || !!did.length;
   const before = (n: number) => did.filter((d) => d.at === n);
+  const asked = (list: Turn[]) => list.map((t) => <Message key={t.id} turn={t} />);
+  // Messages from before this answer come first; the others after the part they followed.
+  const earlier = lesson ? turns.filter((t) => t.after?.lesson !== lesson.id) : turns;
+  const since = (n: number) => turns.filter((t) => t.after && t.after.lesson === lesson?.id && t.after.part === n);
 
   return (
     <aside
@@ -363,38 +334,47 @@ export function BoardAssistant({ page }: { page: Page }) {
       }}
       className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-shell shadow-shell surface-sidebar animate-assistant-in"
     >
-      <header className="flex h-14 flex-none items-center gap-1 pl-4 pr-2">
-        <Icon name="sparkles" size={16} className={cn("text-accent", (busy || playing) && "bchat-spark")} />
-        <h2 className="m-0 flex-1 text-md font-semibold text-ink">Assistant</h2>
-        <VoiceToggle />
-        <IconButton icon="pencil" label="New conversation" disabled={!!playing || (!lesson && !did.length)} onClick={fresh} />
-        <IconButton icon="close" label="Close assistant" shortcut={`${modKey()}J`} onClick={() => assistant.toggle(false)} />
-      </header>
+      <PanelHeader
+        title="Assistant"
+        context={{
+          mark: talking ? <Mascot size={30} mood={moodOf(state, false, speaking)} /> : page.mark,
+          name: displayTitle(page),
+          kind: playing ? `Part ${playing.at + 1} of ${path.length}` : "Whiteboard",
+        }}
+        actions={
+          <>
+            <VoiceToggle />
+            <IconButton icon="pencil" label="New conversation" disabled={!!playing || (!lesson && !did.length && !turns.length)} onClick={fresh} />
+            <IconButton icon="close" label="Close assistant" shortcut={`${modKey()}J`} onClick={() => assistant.toggle(false)} />
+          </>
+        }
+      />
 
-      <div ref={scroller} className="assistant-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-4" aria-live="polite">
+      <div ref={scroller} className="assistant-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-live="polite">
         {!lesson ? (
-          busy ? (
-            <div className="pt-4">
-              <Working label="Working out the answer" local={!!ai.local} />
-            </div>
-          ) : did.length ? (
-            <div className="flex flex-col gap-5 pt-2">
+          busy || turns.length || did.length ? (
+            <div className="flex flex-col gap-4 px-0.5 pt-4">
+              {asked(turns)}
               {did.map((d) => (
                 <DidCard key={d.id} did={d} />
               ))}
+              {busy && <Working label="Working out the answer" local={!!ai.local} />}
+              {error && <Problem>{error}</Problem>}
             </div>
           ) : (
-            <Start list={starts} error={error} />
+            <Start ideas={ideas} board={boardStarts} sample={sample} error={error} />
           )
         ) : (
-          <div className="flex flex-col gap-5 pt-2">
+          <div className="flex flex-col gap-4 px-0.5 pt-4">
+            {asked(earlier)}
             <Mine>{shownTopic(lesson.topic)}</Mine>
             {total > 1 && <Plan state={state} />}
             {before(0).map((d) => (
               <DidCard key={d.id} did={d} />
             ))}
+            {asked(since(0))}
             {path.map((p, i) => (
-              <div key={`${lesson.id}:${i}`} className="flex flex-col gap-5">
+              <div key={`${lesson.id}:${i}`} className="flex flex-col gap-4">
                 {p.ask && <Mine>{p.ask}</Mine>}
                 <Part
                   label={p.label}
@@ -405,35 +385,39 @@ export function BoardAssistant({ page }: { page: Page }) {
                 {before(i + 1).map((d) => (
                   <DidCard key={d.id} did={d} />
                 ))}
+                {asked(since(i + 1))}
               </div>
             ))}
             {!playing && busy && (live ? <Part label={state.label} text={said} state="now" live={said.length < state.say.length} /> : <Working label={state.label || "Thinking"} local={!!ai.local} />)}
             {error && (
-              <Theirs error>
-                <p className="m-0">{error}</p>
-                <span className="mt-2.5 flex gap-2">
-                  <Button variant="accent" size="sm" icon="sync" onClick={() => tutor.retry(pageId)}>
-                    Try again
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={fresh}>
-                    New conversation
-                  </Button>
-                </span>
-              </Theirs>
+              <Problem
+                actions={
+                  <>
+                    <Button variant="accent" size="sm" icon="sync" onClick={() => tutor.retry(pageId)}>
+                      Try again
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={fresh}>
+                      New conversation
+                    </Button>
+                  </>
+                }
+              >
+                {error}
+              </Problem>
             )}
             {finished && !error && (
-              <div className="bchat-in flex flex-col gap-2 pl-[34px]">
-                <span className="flex items-center gap-1.5 text-xs text-ink-3">
-                  <Icon name="check" size={12} className="bchat-pop text-ok" />
+              <div className="bchat-in flex flex-col gap-2 border-t border-line pt-3">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                  <Icon name="check" size={13} className="bchat-pop text-ok" />
                   It&apos;s all on the board.
                 </span>
                 <span className="flex flex-wrap gap-1.5">
                   <button type="button" className={chip} onClick={() => saveNote()}>
-                    <Icon name="page" size={11} className="text-accent" />
+                    <Icon name="page" size={12} className="text-accent" />
                     Save as a note
                   </button>
                   <button type="button" className={chip} onClick={() => void attach()}>
-                    <Icon name="link" size={11} className="text-accent" />
+                    <Icon name="link" size={12} className="text-accent" />
                     Add to a note…
                   </button>
                 </span>
@@ -443,13 +427,9 @@ export function BoardAssistant({ page }: { page: Page }) {
         )}
       </div>
 
-      <div className="flex-none px-3 pb-3">
-        <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs text-ink-3">
-          <span className="font-serif text-ink-4">{page.mark}</span>
-          <span className="truncate">{playing ? `Playing part ${playing.at + 1} of ${path.length}` : `Working on “${displayTitle(page)}”`}</span>
-        </div>
+      <div className="flex-none px-2.5 pb-2.5">
         {playing ? (
-          <div className="bchat-in rounded-md bg-panel p-2.5 shadow-sm">
+          <div className="bchat-in rounded-[14px] bg-panel p-2.5 shadow-sm">
             <div className="mb-2 flex gap-1" role="group" aria-label="Parts of the answer">
               {path.map((p, i) => (
                 <button
@@ -482,72 +462,48 @@ export function BoardAssistant({ page }: { page: Page }) {
             </div>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-            className="assistant-box rounded-md bg-panel shadow-sm transition-shadow"
-          >
-            <label htmlFor="assistant-input" className="sr-only">
-              Message the assistant
-            </label>
-            <textarea
-              id="assistant-input"
-              ref={input}
-              rows={1}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKey}
-              maxLength={followUp ? 500 : 300}
-              placeholder={followUp ? (canAsk ? "Ask a follow-up, or say “save this as a note”…" : "Connect an AI to ask follow-ups…") : "Ask anything, and I'll draw it…"}
-              className="block max-h-[180px] w-full resize-none border-0 bg-transparent px-3 pb-1 pt-2.5 text-base text-ink outline-none placeholder:text-ink-4"
-            />
-            <div className="flex min-h-10 items-center gap-1.5 px-2 pb-2">
-              {lesson && !error && (
-                <>
-                  {finished ? (
-                    !!path.length && (
-                      <button type="button" className={cn(chip, "h-7 bg-accent-soft px-2.5 text-accent shadow-none hover:text-accent")} onClick={() => tutor.play(pageId)}>
-                        <PlayIcon />
-                        Play it
-                      </button>
-                    )
-                  ) : auto && (busy || more) ? (
-                    <button type="button" className={cn(chip, "h-7 bg-well px-2.5 shadow-none")} onClick={() => tutor.pause(pageId)}>
-                      <PauseIcon />
-                      Pause
-                    </button>
-                  ) : (
-                    <button type="button" className={cn(chip, "h-7 bg-accent-soft px-2.5 text-accent shadow-none hover:text-accent")} disabled={!!busy || !more} onClick={() => tutor.next(pageId)}>
-                      {busy ? (busy === "draw" ? "Drawing…" : "Thinking…") : "Continue"}
-                      {!busy && <Icon name="arrowRight" size={11} />}
-                    </button>
-                  )}
-                  {started && (
-                    <button type="button" className={cn(chip, "h-7 bg-well px-2.5 shadow-none")} disabled={!!busy || !canAsk} onClick={() => tutor.again(pageId)}>
-                      <Icon name="sync" size={11} />
-                      Explain again
-                    </button>
-                  )}
-                </>
+          <>
+            {/* Where the answer is: carry on with it, or hear this part again. */}
+            {lesson && !error && (
+              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+              {finished ? (
+                !!path.length && (
+                  <button type="button" className={cn(chip, "bg-accent text-accent-ink hover:text-accent-ink hover:brightness-110")} onClick={() => tutor.play(pageId)}>
+                    <PlayIcon />
+                    Play it
+                  </button>
+                )
+              ) : auto && (busy || more) ? (
+                <button type="button" className={chip} onClick={() => tutor.pause(pageId)}>
+                  <PauseIcon />
+                  Pause
+                </button>
+              ) : (
+                <button type="button" className={cn(chip, "bg-accent text-accent-ink hover:text-accent-ink hover:brightness-110")} disabled={!!busy || !more} onClick={() => tutor.next(pageId)}>
+                  {busy ? (busy === "draw" ? "Drawing…" : "Thinking…") : "Continue"}
+                  {!busy && <Icon name="arrowRight" size={11} />}
+                </button>
               )}
-              <span className="flex-1" />
-              <button
-                type="submit"
-                disabled={!draft.trim() || !!busy}
-                aria-label="Send"
-                className="assistant-send grid size-8 place-items-center rounded-full bg-accent text-accent-ink hover:brightness-110 disabled:opacity-40"
-              >
-                <Icon name="arrowUp" size={16} />
-              </button>
-            </div>
-          </form>
+              {started && (
+                <button type="button" className={chip} disabled={!!busy || !canAsk} onClick={() => tutor.again(pageId)}>
+                  <Icon name="sync" size={11} />
+                  Explain again
+                </button>
+              )}
+              </div>
+            )}
+            <Composer
+              inputRef={input}
+              value={draft}
+              onChange={setDraft}
+              onKeyDown={onKey}
+              onSubmit={() => send()}
+              maxLength={followUp ? 500 : 300}
+              busy={!!busy || working}
+              placeholder={followUp ? (canAsk ? "Ask a follow-up, or tell me what to change…" : "Connect an AI to ask follow-ups…") : "Ask anything, or tell me what to change…"}
+            />
+          </>
         )}
-        <p className="m-0 mt-1.5 flex items-center gap-1 px-1 text-xs text-ink-4">
-          <span className="truncate">Answers are drawn on the board. Undo any time.</span>
-          <ModelChip />
-        </p>
       </div>
     </aside>
   );

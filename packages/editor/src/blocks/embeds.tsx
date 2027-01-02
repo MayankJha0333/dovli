@@ -115,7 +115,7 @@ function LinkCard({ p }: { p: EmbedProps }) {
     <a className={card} href={p.url} target="_blank" rel="noopener noreferrer">
       {imgOk && (
         <span className="relative block aspect-[1.91/1] overflow-hidden bg-well">
-          <img src={p.image} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" onError={() => setImgOk(false)} />
+          <img src={p.image} alt="" className="absolute inset-0 size-full object-cover" onError={() => setImgOk(false)} />
         </span>
       )}
       <Body p={p} />
@@ -144,7 +144,7 @@ function VideoCard({ p }: { p: EmbedProps }) {
             onClick={() => setPlaying(true)}
             aria-label={`Play ${p.title || "video"}`}
           >
-            {imgOk && <img src={p.image} alt="" loading="lazy" className="absolute inset-0 size-full object-cover opacity-90 transition-opacity group-hover:opacity-100" onError={() => setImgOk(false)} />}
+            {imgOk && <img src={p.image} alt="" className="absolute inset-0 size-full object-cover opacity-90 transition-opacity group-hover:opacity-100" onError={() => setImgOk(false)} />}
             <span className="relative grid size-14 place-items-center rounded-full bg-white/90 text-black shadow-pop transition-transform group-hover:scale-105" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" className="ml-0.5">
                 <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
@@ -166,7 +166,7 @@ function MediaEmbed({ p, video }: { p: EmbedProps; video?: boolean }) {
       {video ? (
         <video src={p.url} controls preload="metadata" playsInline className="block max-h-[520px] w-full bg-well object-contain" />
       ) : (
-        <img src={p.url} alt={p.title} loading="lazy" className="block max-h-[520px] w-full bg-well object-contain" onError={() => setOk(false)} />
+        <img src={p.url} alt={p.title} className="block max-h-[520px] w-full bg-well object-contain" onError={() => setOk(false)} />
       )}
       <figcaption className="px-3.5 py-2 text-xs">
         <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-ink-3 no-underline hover:text-accent">

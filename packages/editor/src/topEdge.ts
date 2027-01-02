@@ -46,6 +46,8 @@ function inFirstBlock(editor: DovliEditor, atStart: boolean): boolean {
 /** Handle a key press inside the editor. Returns true when it moved the cursor to the title. */
 export function handleTopEdgeKey(editor: DovliEditor, e: KeyboardEvent | React.KeyboardEvent, exitTop: () => void): boolean {
   if (e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
+  // Only the document's own text. A field inside a block, or in a panel a block opens, keeps its keys.
+  if (e.target !== editor.prosemirrorView?.dom) return false;
   // An open "/", "[[" or emoji menu uses the arrow keys itself. Ask the editor rather than the
   // page: a menu that was just closed stays on screen for a moment while it fades out.
   if (editor.getExtension(SuggestionMenu)?.shown()) return false;

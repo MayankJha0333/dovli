@@ -10,6 +10,7 @@ import {
   setAlign,
   setColor,
   setFont,
+  setHighlight,
   setTextStyle,
   toggleDecoration,
   toggleList,
@@ -23,6 +24,7 @@ import { PAGE_FONTS } from "@dovli/theme";
 import { Icon, cn, toast } from "@dovli/ui";
 import type { Page } from "@dovli/core";
 import { store } from "@/lib/store";
+import { ColorChoices, HIGHLIGHT_COLORS } from "./ColorChoices";
 import { IconRow, IconRowButton, PanelTitle, Section, Tile, keepSelection } from "./kit";
 
 const TITLES: { id: TextStyleId; label: string; cls: string }[] = [
@@ -155,34 +157,17 @@ export function FormatPanel({ page, editor }: { page: Page; editor: DovliEditor 
       </Section>
 
       <Section title="Colour">
-        <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Text colour">
-          {TEXT_COLORS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="radio"
-              aria-checked={f.color === c.id}
-              aria-label={c.label}
-              title={c.label}
-              disabled={off}
-              {...keepSelection}
-              onClick={run(() => setColor(editor, c.id))}
-              className={cn(
-                "mx-auto grid size-9 place-items-center rounded-full transition-transform hover:scale-105 disabled:opacity-40",
-                f.color === c.id ? "shadow-[0_0_0_2px_var(--d-panel),0_0_0_4px_var(--d-ink)]" : "",
-              )}
-              style={{ background: c.swatch }}
-            >
-              {f.color === c.id && <Icon name="check" size={14} className="text-[var(--d-panel)] mix-blend-difference" />}
-            </button>
-          ))}
-        </div>
+        <ColorChoices label="Text colour" options={TEXT_COLORS} value={f.color} disabled={off} onPick={(c) => setColor(editor, c)} preview="text" />
+      </Section>
+
+      <Section title="Highlight">
+        <ColorChoices label="Highlight colour" options={HIGHLIGHT_COLORS} value={f.highlight} disabled={off} onPick={(c) => setHighlight(editor, c)} preview="highlight" />
       </Section>
 
       <Section title="Font">
         <div className="grid grid-cols-4 gap-1.5">
           {(Object.keys(PAGE_FONTS) as FontId[]).map((id) => (
-            <Tile key={id} {...keepSelection} active={f.font === id} disabled={off} className="h-14 flex-col gap-0" onClick={run(() => setFont(editor, id))}>
+            <Tile key={id} {...keepSelection} active={f.font === id} disabled={off} className="h-14 flex-col gap-0 px-0.5" onClick={run(() => setFont(editor, id))}>
               <span className="text-lg leading-none" style={{ fontFamily: PAGE_FONTS[id].family }}>
                 {PAGE_FONTS[id].sample}
               </span>

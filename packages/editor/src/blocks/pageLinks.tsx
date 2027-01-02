@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/react";
-import { childrenOf, displayTitle, timeAgo, type Page } from "@dovli/core";
+import { displayTitle, own, SUBPAGE_LAYOUTS, subpageFill, timeAgo, type Page } from "@dovli/core";
 import { Button, Icon } from "@dovli/ui";
 import { useBridge } from "../bridge";
 import { usePageDark } from "../useIsDark";
+import { useHoldFromEditor } from "./shared";
+import { CARD_LAYOUTS, layoutsFor } from "./pageCards";
+import { CARD_FILLS, CardFillContext, shownFill } from "./cardFills";
+import { CardMenu } from "./cardMenu";
 
 /* ------------------------------------------------------------------ */
-/* Sub-page card: a page inside this page, shown as a row you can open  */
+/* Sub-page card: a page inside this page (sizes in pageCards.tsx)    */
 /* ------------------------------------------------------------------ */
 
 /** A whiteboard's own "what changed" mark, so its picture is only redrawn when the drawing changes. */
@@ -134,24 +138,7 @@ function BoardCard({ page }: { page: Page }) {
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
-  // The editor around the card must not read a press here as "select this block" or a drag as
-  // "pick this block up and move it": marking the press as handled, before it reaches the editor,
-  // is how it's told to leave it. Buttons inside still get their clicks.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const press = (e: MouseEvent) => {
-      e.preventDefault();
-      (e.target as HTMLElement | null)?.closest("button")?.focus({ preventScroll: true });
-    };
-    const noDrag = (e: DragEvent) => e.preventDefault();
-    el.addEventListener("mousedown", press);
-    el.addEventListener("dragstart", noDrag);
-    return () => {
-      el.removeEventListener("mousedown", press);
-      el.removeEventListener("dragstart", noDrag);
-    };
-  }, []);
+  useHoldFromEditor(ref);
 
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const open = () => bridge.openPage(page.id);
@@ -268,51 +255,56 @@ function BoardCard({ page }: { page: Page }) {
   );
 }
 
-function SubpageCard({ pageId }: { pageId: string }) {
+function SubpageCard({ block, editor }: { block: { id: string; props: { pageId: string; layout: string; fill: string } }; editor: any }) {
   const bridge = useBridge();
-  const page = bridge.usePages((pages) => pages[pageId]);
-  const childCount = bridge.usePages((pages) => (page ? childrenOf(pages, page.id).length : 0));
-  const base =
-    "my-0.5 flex w-full items-center gap-3 rounded-md py-2.5 pl-2.5 pr-3 text-left font-sans leading-tight text-ink transition-[box-shadow,transform] duration-150";
+  const { pageId } = block.props;
+  const page = bridge.usePages((pages) => own(pages, pageId));
   if (!page || page.deletedAt) {
     return (
-      <div className={`${base} cursor-default text-ink-3 shadow-[inset_0_0_0_1px_var(--d-line)]`} contentEditable={false}>
+      <div className="my-0.5 flex w-full cursor-default items-center gap-3 rounded-md py-2.5 pl-2.5 pr-3 text-left font-sans leading-tight text-ink-3 shadow-[inset_0_0_0_1px_var(--d-line)]" contentEditable={false}>
         <span className="grid size-9 flex-none place-items-center rounded-sm bg-well text-ink-3">×</span>
         <span className="text-md font-semibold">{page ? "This page is in the trash" : "This page was deleted"}</span>
       </div>
     );
   }
-  if (page.kind === "board") return <BoardCard page={page} />;
+  // A layout this page's card can't take (or doesn't know) shows as the everyday card.
+  const shown = layoutsFor(page).find((id) => id === block.props.layout) ?? "card";
+  const { Card, tile } = CARD_LAYOUTS[shown];
+  // A whiteboard's everyday card is its live picture, which takes no fill.
+  const board = page.kind === "board" && shown === "card";
+  const stored = subpageFill(block.props.fill);
+  const fill = board ? "default" : shownFill(stored, page);
   return (
-    <button
-      type="button"
-      className={`${base} bg-panel shadow-sm hover:-translate-y-px hover:shadow-card`}
-      contentEditable={false}
-      onClick={() => bridge.openPage(page.id)}
-    >
-      <span className="grid size-9 flex-none place-items-center rounded-sm bg-accent-soft font-serif text-lg text-accent">{page.mark}</span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-md font-semibold">{displayTitle(page)}</span>
-        <span className="text-xs text-ink-3">
-          {childCount ? `${childCount} page${childCount > 1 ? "s" : ""} inside` : "Page"}
-        </span>
-      </span>
-      <Icon name="chevron" size={14} className="text-ink-3" />
-    </button>
+    <div className="dovli-sub group/sub relative w-full" data-tone={CARD_FILLS[fill].tone} data-size={shown} contentEditable={false}>
+      <CardFillContext.Provider value={{ fill, page }}>
+        {board ? <BoardCard page={page} /> : <Card page={page} filled={fill !== "default"} open={() => bridge.openPage(page.id)} />}
+      </CardFillContext.Provider>
+      {editor.isEditable && (
+        <CardMenu
+          editor={editor}
+          blockId={block.id}
+          page={page}
+          layout={shown}
+          fill={stored}
+          filled={!board}
+          className={tile ? "right-2 top-2" : shown === "preview" ? "bottom-3 right-3" : board ? "right-2.5 top-3" : "right-9 top-1/2 -translate-y-1/2 [@media(hover:none)]:right-2"}
+        />
+      )}
+    </div>
   );
 }
 
 export const subpageBlock = createReactBlockSpec(
-  { type: "subpage", propSchema: { pageId: { default: "" } }, content: "none" },
+  { type: "subpage", propSchema: { pageId: { default: "" }, layout: { default: "card", values: SUBPAGE_LAYOUTS }, fill: { default: "default" } }, content: "none" },
   {
-    render: ({ block }) => <SubpageCard pageId={block.props.pageId} />,
+    render: ({ block, editor }) => <SubpageCard block={block} editor={editor} />,
     toExternalHTML: ({ block }) => <SubpageExport pageId={block.props.pageId} />,
   },
 );
 
 function SubpageExport({ pageId }: { pageId: string }) {
   const bridge = useBridge();
-  const page = bridge.usePages((pages) => pages[pageId]);
+  const page = bridge.usePages((pages) => own(pages, pageId));
   return (
     <p>
       <a href={`#p-${pageId}`}>{page ? displayTitle(page) : "Page"}</a>
@@ -326,7 +318,7 @@ function SubpageExport({ pageId }: { pageId: string }) {
 
 function PageLinkChip({ pageId, fallback }: { pageId: string; fallback: string }) {
   const bridge = useBridge();
-  const page = bridge.usePages((pages) => pages[pageId]);
+  const page = bridge.usePages((pages) => own(pages, pageId));
   const gone = !page || !!page.deletedAt;
   return (
     <button

@@ -2,9 +2,11 @@ import { Dialog, Icon, cn, type IconName } from "@dovli/ui";
 import { ui, useUI, type SettingsSection } from "@/lib/ui";
 import { Account, AI, Appearance, Data, Privacy, Shortcuts, SyncBackups } from "./sections";
 import { AIApps } from "./AIApps";
+import { SidebarSettings } from "./SidebarSettings";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: "appearance", label: "Appearance", icon: "palette" },
+  { id: "sidebar", label: "Sidebar", icon: "sliders" },
   { id: "account", label: "Account", icon: "user" },
   { id: "sync", label: "Sync & backups", icon: "cloud" },
   { id: "data", label: "Import & export", icon: "importIcon" },
@@ -40,6 +42,7 @@ export function SettingsDialog() {
         <div className="min-h-0 overflow-y-auto px-6 pb-8 pt-2 max-[720px]:px-4">
           <h2 className="m-0 mb-5 text-xl font-bold tracking-tight text-ink">{current.label}</h2>
           {current.id === "appearance" && <Appearance />}
+          {current.id === "sidebar" && <SidebarSettings />}
           {current.id === "account" && <Account />}
           {current.id === "sync" && <SyncBackups />}
           {current.id === "data" && <Data />}

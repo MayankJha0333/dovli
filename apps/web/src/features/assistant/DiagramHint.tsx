@@ -33,7 +33,7 @@ export function DiagramHint({ diagram, compact = false }: { diagram: TextDiagram
       role="status"
       className={
         compact
-          ? "mx-2 mt-2 flex items-center gap-2 rounded-[10px] bg-accent-soft py-1.5 pl-2.5 pr-1"
+          ? "mx-1.5 mt-1.5 flex items-center gap-2 rounded-[10px] bg-well py-1.5 pl-2 pr-1"
           : "pointer-events-auto flex w-[300px] max-w-[calc(100vw-32px)] items-start gap-2.5 rounded-[14px] p-3 shadow-pop surface-raised animate-pop-in"
       }
     >
@@ -43,7 +43,7 @@ export function DiagramHint({ diagram, compact = false }: { diagram: TextDiagram
       {compact ? (
         <>
           <span className="flex-1 text-xs font-medium text-ink-2">{mermaid ? "Mermaid code in this page" : "A diagram drawn with text"}</span>
-          <button type="button" onClick={() => drawDiagram(diagram)} className="h-6 rounded-full bg-panel px-2.5 text-xs font-semibold text-accent shadow-sm hover:brightness-95">
+          <button type="button" onClick={() => drawDiagram(diagram)} className="h-7 flex-none rounded-full bg-panel px-2.5 text-xs font-semibold text-accent shadow-sm hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
             Make it a flowchart
           </button>
         </>
